@@ -100,3 +100,38 @@ Visit: **http://localhost:8000**
 - **Md Zahid Hasan Nerob** (ID: 24341207)
 - **Kumar Shagata Biswas** (ID: 23301563)
 - **Shuddho Sadik** (ID: 19301025)
+
+---
+
+## 🚀 Extended Features (F7–F15)
+
+The extended feature modules are available from the new **Procurement & Finance · F7–F15** sidebar section:
+
+- **F7 — Supplier quotation comparison and award:** create procurement requests, submit supplier quotations, compare quoted totals and delivery dates, and award one quotation per request.
+- **F8 — Recurring purchase scheduling:** create weekly/monthly schedules, pause/resume them, and generate due draft purchase orders. The Laravel scheduler runs `orders:generate-recurring` daily at 00:05.
+- **F9 — Delivery receipt and discrepancy handling:** record accepted, damaged and missing quantities against PO lines. Only accepted quantities increase ingredient stock and create a batch record.
+- **F10 — Controlled order-status tracking:** enforce Approved → Accepted → Packing → Dispatched → Delivered → Reconciled transitions and retain a status history.
+- **F11 — Supplier volume-based pricing:** maintain quantity price tiers. Manual PO creation uses the highest qualifying tier and snapshots that unit price onto the PO item.
+- **F12 — Delivery assignment and proof of delivery:** assign dispatched orders to a delivery person and upload image evidence with delivery notes and timestamp.
+- **F13 — Recipe cost and margin analysis:** roll up current ingredient costs from each dish recipe and compare them with selling price. The initial low-margin warning threshold is 20%.
+- **F14 — Invoice-linked dispute handling:** open invoice disputes, exchange messages, attach evidence and record manager resolution.
+- **F15 — Three-way invoice matching:** compare invoice unit prices with approved PO prices and invoiced quantities with accepted receipt quantities. Discrepancies are flagged and not marked matched.
+
+### Additional setup for F7–F15
+
+Run the new migration after updating the project:
+
+```bash
+php artisan migrate
+php artisan storage:link
+```
+
+To process recurring schedules automatically, keep Laravel's scheduler running on the host. For local development, run:
+
+```bash
+php artisan schedule:work
+```
+
+You can also use **Generate due drafts now** from the Recurring Orders page. Uploaded delivery proof and dispute evidence are stored on Laravel's public disk.
+
+**Important implementation notes:** F7–F15 use the project's existing single-restaurant data model and supplier names as entered records; a separate supplier portal/account role was not present in the F1–F6 starter project. Invoice matching currently compares each submitted invoice line with its linked PO line and accepted receipt quantity. The initial margin alert threshold is 20% and can be changed in `resources/views/features/page.blade.php`.
