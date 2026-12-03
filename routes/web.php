@@ -8,6 +8,7 @@ use App\Http\Controllers\PurchaseOrderController;
 use App\Http\Controllers\SaleController;
 use App\Http\Controllers\StockReconciliationController;
 use App\Http\Controllers\WasteReportController;
+use App\Http\Controllers\ExtendedFeatureController;
 use Illuminate\Support\Facades\Route;
 
 // ── Authentication ──
@@ -52,4 +53,32 @@ Route::middleware('web')->group(function () {
         ->name('waste-reports.approve');
     Route::post('waste-reports/{id}/reject',  [WasteReportController::class, 'reject'])
         ->name('waste-reports.reject');
+});
+
+// ── F7–F15: Procurement, delivery, costing and invoice controls ──
+Route::prefix('features')->name('features.')->controller(ExtendedFeatureController::class)->group(function () {
+    Route::get('quotations', 'quotations')->name('quotations');
+    Route::post('procurement-requests', 'createRequest')->name('requests.store');
+    Route::post('quotations', 'submitQuotation')->name('quotations.store');
+    Route::post('quotations/{id}/award', 'awardQuotation')->name('quotations.award');
+    Route::get('recurring-orders', 'recurring')->name('recurring');
+    Route::post('recurring-orders', 'saveRecurring')->name('recurring.store');
+    Route::post('recurring-orders/{id}/toggle', 'toggleRecurring')->name('recurring.toggle');
+    Route::post('recurring-orders/run-due', 'runRecurring')->name('recurring.run');
+    Route::get('receipts', 'receipts')->name('receipts');
+    Route::post('receipts', 'receive')->name('receipts.store');
+    Route::get('order-tracking', 'tracking')->name('tracking');
+    Route::post('order-tracking/{id}', 'changeStatus')->name('tracking.update');
+    Route::get('supplier-pricing', 'pricing')->name('pricing');
+    Route::post('supplier-pricing', 'savePricing')->name('pricing.store');
+    Route::get('deliveries', 'deliveries')->name('deliveries');
+    Route::post('deliveries', 'assignDelivery')->name('deliveries.assign');
+    Route::post('deliveries/{id}/proof', 'proof')->name('deliveries.proof');
+    Route::get('recipe-margins', 'margins')->name('margins');
+    Route::get('disputes', 'disputes')->name('disputes');
+    Route::post('disputes', 'openDispute')->name('disputes.store');
+    Route::post('disputes/{id}/messages', 'addDisputeMessage')->name('disputes.messages');
+    Route::post('disputes/{id}/resolve', 'resolveDispute')->name('disputes.resolve');
+    Route::get('invoice-matching', 'invoices')->name('invoices');
+    Route::post('invoice-matching', 'matchInvoice')->name('invoices.match');
 });

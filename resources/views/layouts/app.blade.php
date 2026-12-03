@@ -376,6 +376,17 @@
             @endif
         </a>
 
+        <div class="nav-section-label">Procurement & Finance · F7–F15</div>
+        <a href="{{ route('features.quotations') }}" class="sidebar-link {{ request()->routeIs('features.quotations*','features.requests.*') ? 'active' : '' }}"><i class="fa-solid fa-file-invoice nav-icon"></i> Quotations</a>
+        <a href="{{ route('features.recurring') }}" class="sidebar-link {{ request()->routeIs('features.recurring*') ? 'active' : '' }}"><i class="fa-solid fa-calendar-repeat nav-icon"></i> Recurring Orders</a>
+        <a href="{{ route('features.receipts') }}" class="sidebar-link {{ request()->routeIs('features.receipts*') ? 'active' : '' }}"><i class="fa-solid fa-box-open nav-icon"></i> Goods Receipts</a>
+        <a href="{{ route('features.tracking') }}" class="sidebar-link {{ request()->routeIs('features.tracking*') ? 'active' : '' }}"><i class="fa-solid fa-route nav-icon"></i> Order Tracking</a>
+        <a href="{{ route('features.pricing') }}" class="sidebar-link {{ request()->routeIs('features.pricing*') ? 'active' : '' }}"><i class="fa-solid fa-tags nav-icon"></i> Supplier Pricing</a>
+        <a href="{{ route('features.deliveries') }}" class="sidebar-link {{ request()->routeIs('features.deliveries*') ? 'active' : '' }}"><i class="fa-solid fa-truck nav-icon"></i> Deliveries</a>
+        <a href="{{ route('features.margins') }}" class="sidebar-link {{ request()->routeIs('features.margins*') ? 'active' : '' }}"><i class="fa-solid fa-chart-line nav-icon"></i> Recipe Margins</a>
+        <a href="{{ route('features.disputes') }}" class="sidebar-link {{ request()->routeIs('features.disputes*') ? 'active' : '' }}"><i class="fa-solid fa-comments nav-icon"></i> Invoice Disputes</a>
+        <a href="{{ route('features.invoices') }}" class="sidebar-link {{ request()->routeIs('features.invoices*') ? 'active' : '' }}"><i class="fa-solid fa-scale-balanced nav-icon"></i> Invoice Matching</a>
+
         <a href="{{ route('waste-reports.index') }}" class="sidebar-link {{ request()->routeIs('waste-reports.*') ? 'active' : '' }}">
             <i class="fa-solid fa-trash-can nav-icon text-danger"></i> Waste Reports
             @if($pendingWaste > 0)

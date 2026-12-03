@@ -1,0 +1,26 @@
+<?php
+
+use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Schema;
+
+return new class extends Migration {
+    public function up(): void
+    {
+        Schema::create('procurement_requests', function (Blueprint $t) { $t->id(); $t->string('title'); $t->text('details')->nullable(); $t->date('delivery_deadline')->nullable(); $t->string('status')->default('open'); $t->foreignId('created_by')->nullable()->constrained('users')->nullOnDelete(); $t->timestamps(); });
+        Schema::create('quotations', function (Blueprint $t) { $t->id(); $t->foreignId('procurement_request_id')->constrained()->cascadeOnDelete(); $t->string('supplier'); $t->decimal('total_amount',12,2); $t->date('delivery_date')->nullable(); $t->text('notes')->nullable(); $t->string('status')->default('submitted'); $t->timestamp('awarded_at')->nullable(); $t->timestamps(); });
+        Schema::create('recurring_order_schedules', function (Blueprint $t) { $t->id(); $t->string('supplier'); $t->string('frequency'); $t->date('next_run_at'); $t->json('items'); $t->boolean('is_active')->default(true); $t->foreignId('created_by')->nullable()->constrained('users')->nullOnDelete(); $t->timestamps(); });
+        Schema::create('goods_receipts', function (Blueprint $t) { $t->id(); $t->foreignId('purchase_order_id')->constrained()->cascadeOnDelete(); $t->foreignId('received_by')->nullable()->constrained('users')->nullOnDelete(); $t->string('receipt_number')->unique(); $t->text('notes')->nullable(); $t->timestamp('received_at'); $t->timestamps(); });
+        Schema::create('goods_receipt_items', function (Blueprint $t) { $t->id(); $t->foreignId('goods_receipt_id')->constrained()->cascadeOnDelete(); $t->foreignId('purchase_order_item_id')->constrained()->cascadeOnDelete(); $t->decimal('ordered_quantity',12,2); $t->decimal('accepted_quantity',12,2); $t->decimal('damaged_quantity',12,2)->default(0); $t->decimal('missing_quantity',12,2)->default(0); $t->text('notes')->nullable(); $t->timestamps(); });
+        Schema::create('order_status_histories', function (Blueprint $t) { $t->id(); $t->foreignId('purchase_order_id')->constrained()->cascadeOnDelete(); $t->string('from_status')->nullable(); $t->string('to_status'); $t->foreignId('changed_by')->nullable()->constrained('users')->nullOnDelete(); $t->text('notes')->nullable(); $t->timestamps(); });
+        Schema::create('supplier_products', function (Blueprint $t) { $t->id(); $t->string('supplier'); $t->foreignId('ingredient_id')->constrained()->cascadeOnDelete(); $t->boolean('active')->default(true); $t->timestamps(); $t->unique(['supplier','ingredient_id']); });
+        Schema::create('supplier_price_tiers', function (Blueprint $t) { $t->id(); $t->foreignId('supplier_product_id')->constrained()->cascadeOnDelete(); $t->decimal('minimum_quantity',12,2); $t->decimal('unit_price',12,2); $t->timestamps(); });
+        Schema::create('delivery_assignments', function (Blueprint $t) { $t->id(); $t->foreignId('purchase_order_id')->constrained()->cascadeOnDelete(); $t->string('delivery_person'); $t->string('phone')->nullable(); $t->string('status')->default('assigned'); $t->timestamp('assigned_at')->nullable(); $t->timestamps(); });
+        Schema::create('delivery_proofs', function (Blueprint $t) { $t->id(); $t->foreignId('delivery_assignment_id')->constrained()->cascadeOnDelete(); $t->string('file_path')->nullable(); $t->text('notes')->nullable(); $t->timestamp('delivered_at'); $t->timestamps(); });
+        Schema::create('invoice_disputes', function (Blueprint $t) { $t->id(); $t->foreignId('purchase_order_id')->nullable()->constrained()->nullOnDelete(); $t->string('invoice_number'); $t->string('supplier'); $t->string('subject'); $t->text('description'); $t->string('status')->default('open'); $t->text('resolution')->nullable(); $t->foreignId('opened_by')->nullable()->constrained('users')->nullOnDelete(); $t->timestamps(); });
+        Schema::create('dispute_messages', function (Blueprint $t) { $t->id(); $t->foreignId('invoice_dispute_id')->constrained()->cascadeOnDelete(); $t->string('sender'); $t->text('message'); $t->string('attachment_path')->nullable(); $t->timestamps(); });
+        Schema::create('supplier_invoices', function (Blueprint $t) { $t->id(); $t->foreignId('purchase_order_id')->constrained()->cascadeOnDelete(); $t->string('invoice_number')->unique(); $t->string('supplier'); $t->date('invoice_date'); $t->decimal('total_amount',12,2); $t->string('match_status')->default('pending'); $t->json('match_results')->nullable(); $t->timestamps(); });
+        Schema::create('supplier_invoice_items', function (Blueprint $t) { $t->id(); $t->foreignId('supplier_invoice_id')->constrained()->cascadeOnDelete(); $t->foreignId('purchase_order_item_id')->constrained()->cascadeOnDelete(); $t->decimal('invoiced_quantity',12,2); $t->decimal('invoiced_unit_price',12,2); $t->timestamps(); });
+    }
+    public function down(): void { foreach (['supplier_invoice_items','supplier_invoices','dispute_messages','invoice_disputes','delivery_proofs','delivery_assignments','supplier_price_tiers','supplier_products','order_status_histories','goods_receipt_items','goods_receipts','recurring_order_schedules','quotations','procurement_requests'] as $table) Schema::dropIfExists($table); }
+};

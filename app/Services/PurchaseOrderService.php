@@ -92,6 +92,22 @@ class PurchaseOrderService
 
                 $unitCost = (float)($item['unit_cost'] ?? 50.00);
                 $qty = (float)$item['quantity'];
+
+                // F11: when this supplier has configured volume tiers, apply the
+                // highest qualifying minimum quantity. The selected price is copied
+                // onto the PO item so later catalogue changes cannot alter it.
+                $tierPrice = DB::table('supplier_products')
+                    ->join('supplier_price_tiers', 'supplier_price_tiers.supplier_product_id', '=', 'supplier_products.id')
+                    ->where('supplier_products.supplier', $data['supplier'] ?? '')
+                    ->where('supplier_products.ingredient_id', $item['ingredient_id'])
+                    ->where('supplier_products.active', true)
+                    ->where('supplier_price_tiers.minimum_quantity', '<=', $qty)
+                    ->orderByDesc('supplier_price_tiers.minimum_quantity')
+                    ->value('supplier_price_tiers.unit_price');
+                if ($tierPrice !== null) {
+                    $unitCost = (float) $tierPrice;
+                }
+
                 $lineTotal = round($qty * $unitCost, 2);
                 $totalAmount += $lineTotal;
 
