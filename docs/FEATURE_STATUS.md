@@ -1,7 +1,7 @@
 # Feature List with Completion Status
 
 Checked on 7 December 2026. "Tests" names the PHPUnit class in `tests/Feature/` that exercises the feature.
-All 44 tests pass (`php artisan test`).
+All 46 tests pass (`php artisan test`).
 
 | ID | Feature | Status | Controller → Service | Tests |
 |---|---|---|---|---|
