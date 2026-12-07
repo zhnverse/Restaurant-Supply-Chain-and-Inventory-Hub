@@ -34,6 +34,12 @@ class SupplierReturnService
                 throw new RuntimeException("You can return at most {$returnable} of this accepted line.");
             }
 
+            $batch = $this->receivedBatch($receiptItem);
+            if ($batch === null || (float) $batch->remaining_quantity + 0.001 < $quantity) {
+                $left = $batch ? (float) $batch->remaining_quantity : 0;
+                throw new RuntimeException("Only {$left} of these goods are still in their received batch; the rest has been used or written off.");
+            }
+
             $po = $receiptItem->receipt->purchaseOrder;
 
             return SupplierReturn::create([
@@ -84,24 +90,30 @@ class SupplierReturnService
             $this->expectStatus($return, 'approved', 'dispatched');
 
             $ingredient = $return->ingredient;
-            if ($ingredient->usable_stock < (float) $return->quantity) {
-                throw new RuntimeException("Only {$ingredient->usable_stock} {$ingredient->unit} of {$ingredient->name} is in stock; cannot dispatch {$return->quantity}.");
+            $batch = $this->receivedBatch($return->receiptItem);
+            $quantity = (float) $return->quantity;
+
+            // The goods must still be in the batch they arrived in; part of it may
+            // already have been used or written off since the request was made.
+            if ($batch === null) {
+                throw new RuntimeException('The batch these goods were received into no longer exists; the return cannot be dispatched.');
+            }
+            if ((float) $batch->remaining_quantity + 0.001 < $quantity) {
+                throw new RuntimeException("Only {$batch->remaining_quantity} {$ingredient->unit} is left in batch {$batch->batch_number}; cannot dispatch {$quantity}.");
+            }
+            if ((float) $ingredient->current_stock + 0.001 < $quantity) {
+                throw new RuntimeException("Only {$ingredient->current_stock} {$ingredient->unit} of {$ingredient->name} is in stock; cannot dispatch {$quantity}.");
             }
 
-            // take it from the batch that was created when these goods were received (F9)
-            $receiptItem = $return->receiptItem()->with('receipt')->first();
-            $batch = IngredientBatch::where('batch_number', 'GRN-' . $receiptItem->goods_receipt_id . '-' . $receiptItem->purchase_order_item_id)->first();
-            if ($batch) {
-                $batch->remaining_quantity = max(0, (float) $batch->remaining_quantity - (float) $return->quantity);
-                $batch->save();
-            }
+            $batch->remaining_quantity = round((float) $batch->remaining_quantity - $quantity, 2);
+            $batch->save();
 
             $this->movements->apply(
                 $ingredient,
                 -(float) $return->quantity,
                 'return',
                 $return,
-                $batch?->id,
+                $batch->id,
                 $userId,
                 "Returned to {$return->supplier}: {$return->reason}"
             );
@@ -134,6 +146,15 @@ class SupplierReturnService
 
             return $return;
         });
+    }
+
+    /** The batch created for this receipt line by GoodsReceiptService (F9). */
+    private function receivedBatch(GoodsReceiptItem $receiptItem): ?IngredientBatch
+    {
+        return IngredientBatch::where('ingredient_id', $receiptItem->purchaseOrderItem->ingredient_id)
+            ->where('batch_number', 'GRN-' . $receiptItem->goods_receipt_id . '-' . $receiptItem->purchase_order_item_id)
+            ->lockForUpdate()
+            ->first();
     }
 
     private function expectStatus(SupplierReturn $return, string $expected, string $target): void

@@ -87,6 +87,51 @@ class SupplierReturnAndLedgerTest extends TestCase
             ->assertSessionHasErrors('return');
     }
 
+    public function test_return_is_limited_to_goods_still_in_the_received_batch(): void
+    {
+        $manager = $this->user('manager');
+        $rice = $this->ingredient('Rice', 0, 80, 'kg');
+        $po = $this->approvedOrder($rice, 10, 80);
+        $line = $this->deliverAndReceive($manager, $po, 10);
+        $batch = \App\Models\IngredientBatch::where('batch_number', 'GRN-' . $line->goods_receipt_id . '-' . $line->purchase_order_item_id)->firstOrFail();
+
+        $this->actingAs($manager)->post(route('returns.store'), ['goods_receipt_item_id' => $line->id, 'quantity' => 6, 'reason' => 'Damp'])
+            ->assertSessionHasNoErrors();
+        $return = SupplierReturn::firstOrFail();
+        $this->actingAs($manager)->post(route('returns.approve', $return))->assertSessionHasNoErrors();
+
+        // 7 kg of that batch is used before dispatch: only 3 kg of the received goods are left
+        app(\App\Services\StockMovementService::class)->deductFifo($rice->fresh(), 7, 'sale', null, $manager->id);
+        $this->assertEquals(3.0, (float) $batch->fresh()->remaining_quantity);
+
+        $this->actingAs($manager)->post(route('returns.dispatch', $return))->assertSessionHasErrors('return');
+        $this->assertSame('approved', $return->fresh()->status);
+        $this->assertEquals(3.0, (float) $rice->fresh()->current_stock, 'refused dispatch changes nothing');
+        $this->assertEquals(3.0, (float) $batch->fresh()->remaining_quantity);
+
+        // a new request larger than what is left in the batch is refused, a smaller one is fine
+        $this->actingAs($manager)->post(route('returns.store'), ['goods_receipt_item_id' => $line->id, 'quantity' => 4, 'reason' => 'x'])
+            ->assertSessionHasErrors('return');
+    }
+
+    public function test_expired_received_goods_can_still_be_returned(): void
+    {
+        $manager = $this->user('manager');
+        $milk = $this->ingredient('Milk', 0, 90, 'liters');
+        $po = $this->approvedOrder($milk, 5, 90);
+        $line = $this->deliverAndReceive($manager, $po, 5);
+        \App\Models\IngredientBatch::where('ingredient_id', $milk->id)->update(['expiry_date' => now()->subDay()->toDateString()]);
+
+        $this->actingAs($manager)->post(route('returns.store'), ['goods_receipt_item_id' => $line->id, 'quantity' => 5, 'reason' => 'Arrived near expiry'])
+            ->assertSessionHasNoErrors();
+        $return = SupplierReturn::firstOrFail();
+        $this->actingAs($manager)->post(route('returns.approve', $return));
+        $this->actingAs($manager)->post(route('returns.dispatch', $return))->assertSessionHasNoErrors();
+
+        $this->assertSame('dispatched', $return->fresh()->status);
+        $this->assertEquals(0.0, (float) $milk->fresh()->current_stock);
+    }
+
     public function test_invoice_cannot_be_posted_twice_or_with_discrepancy(): void
     {
         $manager = $this->user('manager');
