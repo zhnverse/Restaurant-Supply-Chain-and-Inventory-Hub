@@ -59,8 +59,7 @@ class ReorderService
         }
 
         return DB::transaction(function () use ($itemsToOrder, $userId) {
-            $poCount = PurchaseOrder::count() + 1;
-            $poNumber = 'PO-' . now()->format('Ymd') . '-' . str_pad($poCount, 4, '0', STR_PAD_LEFT);
+            $poNumber = PurchaseOrder::nextNumber();
             $totalAmount = array_sum(array_column($itemsToOrder, 'total_cost'));
 
             $po = PurchaseOrder::create([

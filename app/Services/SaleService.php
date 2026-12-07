@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\Dish;
+use App\Models\Ingredient;
 use App\Models\Sale;
 use App\Models\SaleDeduction;
 use Illuminate\Support\Facades\DB;
@@ -10,12 +11,20 @@ use RuntimeException;
 
 class SaleService
 {
+    public function __construct(private StockMovementService $movements) {}
+
     /**
      * Feature 1: Recipe-based inventory deduction.
      * Records a dish sale and automatically deducts the ingredient quantities.
      * Rejects the transaction if usable stock is insufficient.
+     *
+     * F18: $substitutions lets an approved substitution request cover a
+     * shortage. Keyed by the short ingredient's id:
+     *   [ingredient_id => ['substitute_id' => int, 'shortage' => float, 'substitute_quantity' => float]]
+     * The available part of the original ingredient is still used; only the
+     * shortage is replaced by the substitute.
      */
-    public function recordSale(int $dishId, int $quantity, int $recordedBy, ?string $notes = null): Sale
+    public function recordSale(int $dishId, int $quantity, int $recordedBy, ?string $notes = null, array $substitutions = []): Sale
     {
         $dish = Dish::with('recipeIngredients.ingredient.batches')->findOrFail($dishId);
 
@@ -23,58 +32,40 @@ class SaleService
             throw new RuntimeException("Dish '{$dish->name}' does not have any recipe ingredients defined.");
         }
 
-        // Validate stock availability
-        $availability = $dish->checkStockAvailability($quantity);
-        if (!$availability['possible']) {
-            $shortageList = [];
-            foreach ($availability['shortages'] as $s) {
-                $shortageList[] = "{$s['ingredient']}: needed {$s['needed']} {$s['unit']}, available {$s['available']} {$s['unit']} (shortage: {$s['shortage']} {$s['unit']})";
-            }
-            throw new RuntimeException("Sale rejected due to insufficient usable stock: " . implode('; ', $shortageList));
-        }
+        $this->assertStockAvailable($dish, $quantity, $substitutions);
 
-        return DB::transaction(function () use ($dish, $quantity, $recordedBy, $notes) {
-            $totalAmount = (float)$dish->price * $quantity;
-
+        return DB::transaction(function () use ($dish, $quantity, $recordedBy, $notes, $substitutions) {
             $sale = Sale::create([
                 'dish_id'      => $dish->id,
                 'quantity'     => $quantity,
                 'unit_price'   => $dish->price,
-                'total_amount' => $totalAmount,
+                'total_amount' => (float) $dish->price * $quantity,
                 'recorded_by'  => $recordedBy,
                 'notes'        => $notes,
             ]);
 
-            // Deduct each recipe ingredient
             foreach ($dish->recipeIngredients as $recipeItem) {
                 $ingredient = $recipeItem->ingredient;
-                $deductQty = (float)$recipeItem->quantity * $quantity;
+                $needed = (float) $recipeItem->quantity * $quantity;
+                $swap = $substitutions[$ingredient->id] ?? null;
 
-                // Create audit log of deduction
-                SaleDeduction::create([
-                    'sale_id'           => $sale->id,
-                    'ingredient_id'     => $ingredient->id,
-                    'quantity_deducted' => $deductQty,
-                ]);
+                // With a substitution, only the part of the original we actually have is used.
+                $fromOriginal = $swap ? round($needed - (float) $swap['shortage'], 2) : $needed;
 
-                // Atomically deduct from current stock
-                $ingredient->current_stock = max(0, (float)$ingredient->current_stock - $deductQty);
-                $ingredient->save();
+                if ($fromOriginal > 0) {
+                    $this->deduct($sale, $ingredient, $fromOriginal, 'sale', $recordedBy);
+                }
 
-                // Also deduct from earliest active batch (FIFO)
-                $remainingToDeduct = $deductQty;
-                $batches = $ingredient->batches()
-                    ->where('remaining_quantity', '>', 0)
-                    ->orderByRaw('CASE WHEN expiry_date IS NULL THEN 1 ELSE 0 END, expiry_date ASC')
-                    ->get();
-
-                foreach ($batches as $batch) {
-                    if ($remainingToDeduct <= 0) break;
-
-                    $take = min((float)$batch->remaining_quantity, $remainingToDeduct);
-                    $batch->remaining_quantity -= $take;
-                    $batch->save();
-                    $remainingToDeduct -= $take;
+                if ($swap) {
+                    $substitute = Ingredient::findOrFail($swap['substitute_id']);
+                    $this->deduct(
+                        $sale,
+                        $substitute,
+                        (float) $swap['substitute_quantity'],
+                        'substitution',
+                        $recordedBy,
+                        "Substitute for {$ingredient->name}"
+                    );
                 }
             }
 
@@ -91,5 +82,43 @@ class SaleService
             ->latest()
             ->limit($limit)
             ->get();
+    }
+
+    private function assertStockAvailable(Dish $dish, int $quantity, array $substitutions): void
+    {
+        $availability = $dish->checkStockAvailability($quantity);
+        $problems = [];
+
+        foreach ($availability['shortages'] as $s) {
+            $swap = $substitutions[$s['ingredient_id']] ?? null;
+            // A substitution only covers the shortage it was approved for.
+            if ($swap && (float) $swap['shortage'] + 0.001 >= (float) $s['shortage']) {
+                continue;
+            }
+            $problems[] = "{$s['ingredient']}: needed {$s['needed']} {$s['unit']}, available {$s['available']} {$s['unit']} (shortage: {$s['shortage']} {$s['unit']})";
+        }
+
+        foreach ($substitutions as $swap) {
+            $substitute = Ingredient::find($swap['substitute_id']);
+            if (!$substitute || $substitute->usable_stock < (float) $swap['substitute_quantity']) {
+                $name = $substitute->name ?? 'substitute';
+                $problems[] = "{$name}: not enough usable stock to cover the substitution";
+            }
+        }
+
+        if ($problems) {
+            throw new RuntimeException('Sale rejected due to insufficient usable stock: ' . implode('; ', $problems));
+        }
+    }
+
+    private function deduct(Sale $sale, Ingredient $ingredient, float $qty, string $type, int $userId, ?string $notes = null): void
+    {
+        SaleDeduction::create([
+            'sale_id'           => $sale->id,
+            'ingredient_id'     => $ingredient->id,
+            'quantity_deducted' => $qty,
+        ]);
+
+        $this->movements->deductFifo($ingredient, $qty, $type, $sale, $userId, $notes);
     }
 }

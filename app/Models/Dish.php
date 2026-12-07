@@ -56,6 +56,7 @@ class Dish extends Model
             if ($available < $needed) {
                 $possible = false;
                 $shortages[] = [
+                    'ingredient_id' => $ingredient->id,
                     'ingredient' => $ingredient->name,
                     'needed' => $needed,
                     'available' => $available,

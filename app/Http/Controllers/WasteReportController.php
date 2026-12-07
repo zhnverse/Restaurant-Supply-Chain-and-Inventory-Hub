@@ -7,6 +7,7 @@ use App\Models\IngredientBatch;
 use App\Models\WasteReport;
 use App\Services\WasteReportService;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
 
 class WasteReportController extends Controller
 {
@@ -54,6 +55,17 @@ class WasteReportController extends Controller
             return back()
                 ->withErrors(['quantity' => "Quantity cannot exceed current stock ({$ingredient->current_stock} {$ingredient->unit})."])
                 ->withInput();
+        }
+
+        // The batch must belong to this ingredient and hold enough stock
+        if ($request->filled('batch_id')) {
+            $batch = IngredientBatch::find($request->batch_id);
+            if ($batch->ingredient_id !== $ingredient->id) {
+                return back()->withErrors(['batch_id' => 'The selected batch belongs to a different ingredient.'])->withInput();
+            }
+            if ($request->quantity > $batch->remaining_quantity) {
+                return back()->withErrors(['quantity' => "Quantity cannot exceed the batch's remaining {$batch->remaining_quantity} {$ingredient->unit}."])->withInput();
+            }
         }
 
         $report = $this->service->createReport($request->all(), Auth::id() ?? (\App\Models\User::first()->id ?? 1));

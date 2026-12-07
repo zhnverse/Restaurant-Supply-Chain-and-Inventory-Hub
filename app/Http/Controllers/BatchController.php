@@ -4,7 +4,9 @@ namespace App\Http\Controllers;
 
 use App\Models\Ingredient;
 use App\Models\IngredientBatch;
+use App\Services\StockMovementService;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 
 class BatchController extends Controller
@@ -68,7 +70,7 @@ class BatchController extends Controller
         return view('batches.create', compact('ingredients'));
     }
 
-    public function store(Request $request)
+    public function store(Request $request, StockMovementService $movements)
     {
         $request->validate([
             'ingredient_id' => 'required|exists:ingredients,id',
@@ -79,10 +81,10 @@ class BatchController extends Controller
             'supplier'      => 'nullable|string|max:255',
         ]);
 
-        DB::transaction(function () use ($request) {
+        DB::transaction(function () use ($request, $movements) {
             $ingredient = Ingredient::findOrFail($request->ingredient_id);
 
-            IngredientBatch::create([
+            $batch = IngredientBatch::create([
                 'ingredient_id'      => $ingredient->id,
                 'batch_number'       => $request->batch_number,
                 'quantity'           => $request->quantity,
@@ -92,9 +94,16 @@ class BatchController extends Controller
                 'supplier'           => $request->supplier,
             ]);
 
-            // Add batch quantity to ingredient stock
-            $ingredient->current_stock += (float)$request->quantity;
-            $ingredient->save();
+            // Add batch quantity to ingredient stock and log it (F20)
+            $movements->apply(
+                $ingredient,
+                (float) $request->quantity,
+                'receipt',
+                $batch,
+                $batch->id,
+                Auth::id(),
+                'Batch registered manually'
+            );
         });
 
         return redirect()->route('batches.index')

@@ -9,11 +9,13 @@ use RuntimeException;
 
 class PurchaseOrderService
 {
+    public function __construct(private SupplierPricingService $pricing) {}
+
     /**
      * Feature 4: Purchase-order approval.
      * Managers review, adjust quantities, approve, or reject reorder drafts.
      */
-    public function approveOrder(int $orderId, int $approverId, ?string $managerNotes = null, array $adjustments = []): PurchaseOrder
+    public function approveOrder(int $orderId, int $approverId, ?string $managerNotes = null, array $adjustments = [], ?string $expectedDeliveryDate = null): PurchaseOrder
     {
         $po = PurchaseOrder::with('items')->findOrFail($orderId);
 
@@ -21,7 +23,7 @@ class PurchaseOrderService
             throw new RuntimeException("Only draft purchase orders can be approved.");
         }
 
-        return DB::transaction(function () use ($po, $approverId, $managerNotes, $adjustments) {
+        return DB::transaction(function () use ($po, $approverId, $managerNotes, $adjustments, $expectedDeliveryDate) {
             // Apply quantity adjustments if any provided by manager
             $totalAmount = 0;
             foreach ($po->items as $item) {
@@ -39,6 +41,7 @@ class PurchaseOrderService
                 'total_amount'  => $totalAmount,
                 'approved_by'   => $approverId,
                 'approved_at'   => now(),
+                'expected_delivery_date' => $expectedDeliveryDate,
                 'manager_notes' => $managerNotes ?: 'Approved by manager for supplier dispatch.',
             ]);
 
@@ -73,8 +76,7 @@ class PurchaseOrderService
     public function createManualOrder(array $data, int $userId): PurchaseOrder
     {
         return DB::transaction(function () use ($data, $userId) {
-            $poCount = PurchaseOrder::count() + 1;
-            $poNumber = 'PO-' . now()->format('Ymd') . '-' . str_pad($poCount, 4, '0', STR_PAD_LEFT);
+            $poNumber = PurchaseOrder::nextNumber();
 
             $po = PurchaseOrder::create([
                 'po_number'     => $poNumber,
@@ -96,14 +98,7 @@ class PurchaseOrderService
                 // F11: when this supplier has configured volume tiers, apply the
                 // highest qualifying minimum quantity. The selected price is copied
                 // onto the PO item so later catalogue changes cannot alter it.
-                $tierPrice = DB::table('supplier_products')
-                    ->join('supplier_price_tiers', 'supplier_price_tiers.supplier_product_id', '=', 'supplier_products.id')
-                    ->where('supplier_products.supplier', $data['supplier'] ?? '')
-                    ->where('supplier_products.ingredient_id', $item['ingredient_id'])
-                    ->where('supplier_products.active', true)
-                    ->where('supplier_price_tiers.minimum_quantity', '<=', $qty)
-                    ->orderByDesc('supplier_price_tiers.minimum_quantity')
-                    ->value('supplier_price_tiers.unit_price');
+                $tierPrice = $this->pricing->priceFor($data['supplier'] ?? '', (int) $item['ingredient_id'], $qty);
                 if ($tierPrice !== null) {
                     $unitCost = (float) $tierPrice;
                 }

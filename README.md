@@ -8,7 +8,9 @@ A comprehensive restaurant inventory management & procurement system built with 
 
 ---
 
-## 📋 Implemented Features (6 Features + Auth System)
+## 📋 Implemented Features (F1–F20 + Auth System)
+
+Full status list: [`docs/FEATURE_STATUS.md`](docs/FEATURE_STATUS.md).
 
 ### 🔐 Authentication System (Login & Logout)
 - Full authentication with email & password, session regeneration, and remember-me.
@@ -58,7 +60,8 @@ A comprehensive restaurant inventory management & procurement system built with 
 | **Backend** | PHP 8.4, Laravel 11 (MVC Architecture) |
 | **Frontend** | Blade Templates, Bootstrap 5, Font Awesome 6, Vanilla JS |
 | **Database** | SQLite (development/demonstration) & MySQL compatible |
-| **Business Logic** | Dedicated Domain Service Classes (`SaleService`, `ReorderService`, `PurchaseOrderService`, `StockReconciliationService`, `WasteReportService`) |
+| **Business Logic** | Dedicated Domain Service Classes (`SaleService`, `ReorderService`, `PurchaseOrderService`, `StockReconciliationService`, `WasteReportService`, `StockMovementService`, `SubstitutionService`, `SupplierReturnService`, `SupplierLedgerService`, `SupplierPerformanceService`) |
+| **Testing** | PHPUnit 11 feature tests on in-memory SQLite |
 
 ---
 
@@ -92,7 +95,7 @@ Visit: **http://localhost:8000**
 | **Manager** | `manager@restaurant.com` | `password` |
 | **Staff** | `staff1@restaurant.com` | `password` |
 
-*(Or use the 1-click Quick Login buttons on the `/login` screen)*
+*(Or use the 1-click Quick Login buttons on the `/login` screen. Quick login only works when `APP_ENV=local`.)*
 
 ---
 
@@ -103,35 +106,66 @@ Visit: **http://localhost:8000**
 
 ---
 
-## 🚀 Extended Features (F7–F15)
+## 🚀 Procurement, Delivery & Invoices (F7–F15)
 
-The extended feature modules are available from the new **Procurement & Finance · F7–F15** sidebar section:
+- **F7 — Supplier quotations** (`/quotations`): managers open a procurement request; quotations are listed cheapest first with the lowest total and earliest delivery flagged; awarding one closes the request.
+- **F8 — Recurring orders** (`/recurring-orders`): weekly or monthly schedules that can be edited, paused and resumed. A due schedule creates one draft PO and moves to its next date. Runs daily at 00:05 via `php artisan schedule:work`, or with **Generate due drafts now**.
+- **F9 — Goods receipts** (`/delivery-receipts`): for each line of a delivered order, accepted + damaged + missing must equal the ordered quantity. Only accepted goods enter stock, as a new batch.
+- **F10 — Order tracking** (`/order-tracking`): only the next status is allowed (Approved → Accepted → Packing → Dispatched → Delivered → Reconciled), each change is kept in a timeline.
+- **F11 — Supplier pricing** (`/supplier-pricing`): quantity price tiers per supplier and ingredient. A purchase order line takes the matching tier price and keeps it.
+- **F12 — Deliveries** (`/deliveries`): assign a dispatched order to a delivery person; a delivery photo marks it delivered. Stock only changes at the goods receipt.
+- **F13 — Recipe margins** (`/recipe-margins`): ingredient cost and gross margin per dish; dishes under the manager-set target are flagged.
+- **F14 — Invoice disputes** (`/disputes`): open a dispute on a recorded invoice, exchange messages with evidence files, and resolve it. An open dispute blocks ledger posting; resolving can accept a discrepancy invoice.
+- **F15 — Invoice matching** (`/invoice-matching`): invoice lines are checked against PO prices and accepted receipt quantities; discrepancies block settlement.
 
-- **F7 — Supplier quotation comparison and award:** create procurement requests, submit supplier quotations, compare quoted totals and delivery dates, and award one quotation per request.
-- **F8 — Recurring purchase scheduling:** create weekly/monthly schedules, pause/resume them, and generate due draft purchase orders. The Laravel scheduler runs `orders:generate-recurring` daily at 00:05.
-- **F9 — Delivery receipt and discrepancy handling:** record accepted, damaged and missing quantities against PO lines. Only accepted quantities increase ingredient stock and create a batch record.
-- **F10 — Controlled order-status tracking:** enforce Approved → Accepted → Packing → Dispatched → Delivered → Reconciled transitions and retain a status history.
-- **F11 — Supplier volume-based pricing:** maintain quantity price tiers. Manual PO creation uses the highest qualifying tier and snapshots that unit price onto the PO item.
-- **F12 — Delivery assignment and proof of delivery:** assign dispatched orders to a delivery person and upload image evidence with delivery notes and timestamp.
-- **F13 — Recipe cost and margin analysis:** roll up current ingredient costs from each dish recipe and compare them with selling price. The initial low-margin warning threshold is 20%.
-- **F14 — Invoice-linked dispute handling:** open invoice disputes, exchange messages, attach evidence and record manager resolution.
-- **F15 — Three-way invoice matching:** compare invoice unit prices with approved PO prices and invoiced quantities with accepted receipt quantities. Discrepancies are flagged and not marked matched.
-
-### Additional setup for F7–F15
-
-Run the new migration after updating the project:
+### Additional setup
 
 ```bash
 php artisan migrate
-php artisan storage:link
+php artisan storage:link   # delivery photos and dispute evidence
 ```
 
-To process recurring schedules automatically, keep Laravel's scheduler running on the host. For local development, run:
+---
+
+## 🚀 Inventory Control, Finance & Analytics (F16–F20)
+
+Sidebar section **Inventory Control & Analytics**:
+
+- **F16 — Supplier account ledger** (`/ledger`): post matched invoices as charges, record payments, see each supplier's statement and outstanding balance. Each invoice, payment reference and return credit can be posted only once (unique `posting_key`). Invoices with matching discrepancies (F15) cannot be posted. Payments cannot exceed the outstanding balance.
+- **F17 — Supplier returns and credits** (`/returns`): request → manager approval → dispatch → supplier credit. Stock leaves only at dispatch; the credit is posted to the F16 ledger and does not touch stock. You cannot return more than was accepted minus open returns.
+- **F18 — Ingredient substitution** (`/substitutions`): managers define alternatives with a conversion ratio. Staff check a sale; if short, they request approval. On approval the sale is recorded, using all available original stock and the substitute for the shortage only.
+- **F19 — Supplier performance** (`/analytics/suppliers`): on-time rate (delivered on or before the expected date set at PO approval) and accepted-quantity rate from goods receipts, filtered by supplier and delivery period.
+- **F20 — Stock movement traceability** (`/inventory/traceability`): every stock change (batch registration, goods receipt, sale, substitution, waste, count adjustment, return) is logged with its source record. Pick an ingredient, optionally a batch and a period, to see opening balance, movements and closing balance.
+
+### Upgrading an existing database
 
 ```bash
-php artisan schedule:work
+php artisan migrate
 ```
 
-You can also use **Generate due drafts now** from the Recurring Orders page. Uploaded delivery proof and dispute evidence are stored on Laravel's public disk.
+The `stock_movements` migration writes opening balances for existing stock, so history starts from today's figures.
 
-**Important implementation notes:** F7–F15 use the project's existing single-restaurant data model and supplier names as entered records; a separate supplier portal/account role was not present in the F1–F6 starter project. Invoice matching currently compares each submitted invoice line with its linked PO line and accepted receipt quantity. The initial margin alert threshold is 20% and can be changed in `resources/views/features/page.blade.php`.
+## 🧪 Running the tests
+
+```bash
+php artisan test        # or: vendor/bin/phpunit
+```
+
+Tests run on in-memory SQLite and need the PHP extensions `dom`, `mbstring`, `xml` and `xmlwriter`.
+
+## 📦 Third-party packages and services
+
+| Package / service | Purpose |
+|---|---|
+| `laravel/framework` 11 | MVC framework, Eloquent ORM, validation, routing |
+| `laravel/tinker` | Interactive console (development only) |
+| `phpunit/phpunit`, `fakerphp/faker`, `mockery/mockery` | Testing (development only) |
+| Bootstrap 5, Font Awesome 6 (CDN) | UI styling and icons |
+
+No package implements an assessed feature.
+
+## ⚠️ Known limitations
+
+- Suppliers and delivery personnel are names typed into records, not user accounts; supplier-side actions (quotations, status updates, proof of delivery) are entered by restaurant users. So "only approved orders become visible to suppliers" (F4) is not enforced by a supplier login.
+- One restaurant only, even though tables have a `restaurant_id` column.
+- A stock-count surplus (F5) is added as unbatched stock; a shortage is taken from batches, earliest expiry first.

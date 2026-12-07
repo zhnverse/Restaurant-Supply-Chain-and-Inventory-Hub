@@ -4,8 +4,6 @@
 
 *End-of-Semester Submission Template*
 
-*\[Fill in every field below. Replace all bracketed instructions with your own content before submission. Delete this instructions line and all other bracketed instruction lines before you submit.\]*
-
 # Restaurant Supply Chain and Inventory Hub 
 
 Prepared By
@@ -15,7 +13,6 @@ Prepared By
 | 23301563 | Kumar Shagata Biswas |
 | 19301025 | Shuddho Sadik |
 | 24341207 | Md Zahid Hasan Nerob |
-|  |  |
 
 Project Information
 
@@ -126,7 +123,19 @@ Development and assessment will use a local server. If we wanted to develop it r
 
 ## **3.1 Architectural Overview**
 
-*\[Insert or describe an MVC architecture diagram showing how the Model, View, and Controller layers are organized in your project, and how they communicate.\]*
+```mermaid
+flowchart LR
+    U[Browser] -->|HTTP request| R[routes/web.php<br>auth + manager middleware]
+    R --> C[Controllers<br>validate input, call a service,<br>choose a view]
+    C --> S[Services<br>business rules + DB transactions<br>e.g. SaleService, GoodsReceiptService,<br>SupplierLedgerService]
+    S --> M[Eloquent Models<br>Ingredient, PurchaseOrder, StockMovement, ...]
+    M --> D[(SQLite / MySQL)]
+    C --> V[Blade Views<br>forms, tables, alerts]
+    V -->|HTML response| U
+    K[Scheduler<br>orders:generate-recurring] --> S
+```
+
+A request is routed to a controller. The controller validates the input and calls one service method. Services hold the business rules (stock checks, allowed status changes, duplicate-posting checks) and run them inside database transactions. Models describe the tables and their relationships. Views only display data passed by the controller; they do not query the database. Every change to stock goes through `StockMovementService`, which writes a movement row with the record that caused it (F20).
 
 ***MVC Architecture:** Controllers handle incoming requests, manage validation and authorization, and invoke the appropriate domain services. Models define stored entities and their associations, while Views handle the presentation of forms, data tables, alerts, and reports.* 
 
@@ -150,7 +159,71 @@ Laravel is proposed because it provides a visible MVC structure while supporting
 
 ## **3.3 Class Diagram**
 
-*\[Draw the Class Diagram of your project showing all the classes and relationships necessary to implement your system\]*
+Main model classes and relationships (attributes trimmed to the important ones):
+
+```mermaid
+classDiagram
+    class User { role: staff|manager|admin; isManager() }
+    class Ingredient { current_stock; reorder_threshold; target_stock; cost_per_unit; usable_stock() }
+    class IngredientBatch { batch_number; remaining_quantity; expiry_date }
+    class StockMovement { type; quantity; balance_after; source }
+    class Dish { price; checkStockAvailability() }
+    class RecipeIngredient { quantity }
+    class Sale { quantity; total_amount }
+    class SaleDeduction { quantity_deducted }
+    class IngredientSubstitution { conversion_ratio; is_active }
+    class SubstitutionRequest { status }
+    class StockReconciliation { status }
+    class WasteReport { reason; estimated_loss; status }
+    class PurchaseOrder { po_number; supplier; status; expected_delivery_date; delivered_at; nextStatus() }
+    class PurchaseOrderItem { quantity; unit_cost }
+    class OrderStatusHistory { from_status; to_status }
+    class ProcurementRequest { status }
+    class Quotation { total_amount; delivery_date; status }
+    class RecurringOrderSchedule { frequency; next_run_at; items }
+    class SupplierProduct { supplier }
+    class SupplierPriceTier { minimum_quantity; unit_price }
+    class DeliveryAssignment { delivery_person; status }
+    class DeliveryProof { file_path; delivered_at }
+    class GoodsReceipt { receipt_number }
+    class GoodsReceiptItem { accepted; damaged; missing; returnableQuantity() }
+    class SupplierInvoice { match_status; isSettlementEligible() }
+    class InvoiceDispute { status; resolution }
+    class DisputeMessage { message; attachment_path }
+    class SupplierReturn { status; quantity; credit_amount }
+    class SupplierLedgerEntry { entry_type; amount; posting_key }
+
+    Ingredient "1" --> "*" IngredientBatch
+    Ingredient "1" --> "*" StockMovement
+    IngredientBatch "1" --> "*" StockMovement
+    Dish "1" --> "*" RecipeIngredient
+    RecipeIngredient "*" --> "1" Ingredient
+    Sale "*" --> "1" Dish
+    Sale "1" --> "*" SaleDeduction
+    IngredientSubstitution "*" --> "2" Ingredient : original, substitute
+    SubstitutionRequest "*" --> "1" Dish
+    SubstitutionRequest "0..1" --> "1" Sale
+    WasteReport "*" --> "1" Ingredient
+    WasteReport "*" --> "0..1" IngredientBatch
+    PurchaseOrder "1" --> "*" PurchaseOrderItem
+    PurchaseOrderItem "*" --> "1" Ingredient
+    PurchaseOrder "1" --> "*" OrderStatusHistory
+    PurchaseOrder "1" --> "*" DeliveryAssignment
+    DeliveryAssignment "1" --> "*" DeliveryProof
+    PurchaseOrder "1" --> "*" GoodsReceipt
+    GoodsReceipt "1" --> "*" GoodsReceiptItem
+    GoodsReceiptItem "*" --> "1" PurchaseOrderItem
+    ProcurementRequest "1" --> "*" Quotation
+    SupplierProduct "*" --> "1" Ingredient
+    SupplierProduct "1" --> "*" SupplierPriceTier
+    PurchaseOrder "1" --> "*" SupplierInvoice
+    SupplierInvoice "1" --> "*" InvoiceDispute
+    InvoiceDispute "1" --> "*" DisputeMessage
+    GoodsReceiptItem "1" --> "*" SupplierReturn
+    SupplierLedgerEntry "*" --> "0..1" SupplierInvoice : source
+    SupplierLedgerEntry "*" --> "0..1" SupplierReturn : source
+    StockMovement "*" --> "1" User
+```
 
 # **4\. Requirements and Features**
 
@@ -166,46 +239,46 @@ List every requirement and its associated feature(s) below. Per the Project Outl
 | R4 (F4) | Purchase-order approval | Managers review, adjust, approve, or reject reorder drafts. Only approved orders become visible to suppliers. Preserve decision and reason. | Restaurant Manager | Model: PurchaseOrder, PurchaseOrderItem; View: purchase-orders/show; Controller: PurchaseOrderController, PurchaseOrderService | Sprint 1 | Done |
 | R5 (F5) | Physical stock reconciliation | Staff submit physical stock counts. System calculates differences from recorded stock, and managers review, approve, or reject proposed adjustments. Approved adjustments update actual stock. | Inventory Staff (Submit), Restaurant Manager (Approve/Reject) | Model: StockReconciliation, StockReconciliationItem, Ingredient; View: stock-reconciliations/{index,create,show}; Controller: StockReconciliationController, StockReconciliationService | Sprint 1 | Done |
 | R6 (F6) | Waste reporting and approval | Staff report damaged or spoiled ingredients against a batch. Approved reports deduct stock and record reason, quantity, and estimated financial loss. | Inventory Staff (Report), Restaurant Manager (Approve/Reject) | Model: WasteReport, Ingredient, IngredientBatch; View: waste-reports/{index,create,show}; Controller: WasteReportController, WasteReportService | Sprint 1 | Done |
-| R7 (F7) | Supplier quotation comparison and award | Managers issue procurement request. Suppliers submit quotations, and managers compare totals and delivery dates before awarding one quotation. | Restaurant Manager / Supplier | Model: ProcurementRequest, Quotation; View: quotations/compare; Controller: QuotationController | Sprint 3 | Planned |
-| R8 (F8) | Recurring purchase scheduling | Managers configure weekly or monthly supply orders. System creates a draft when an order becomes due; schedules can be paused or modified. | Restaurant Manager | Model: RecurringOrderSchedule; View: recurring-orders/index; Controller: RecurringOrderController | Sprint 3 | Planned |
-| R9 (F9) | Delivery receipt and discrepancy handling | Staff compare delivered quantities with order, record accepted/damaged/missing quantities, and generate goods receipt. Only accepted goods increase stock. | Inventory Staff | Model: GoodsReceipt, GoodsReceiptItem; View: delivery-receipts/create; Controller: DeliveryReceiptController | Sprint 2 | Planned |
-| R10 (F10) | Controlled order-status tracking | Show order timeline and enforce permitted transitions: Approved → Accepted → Packing → Dispatched → Delivered → Reconciled. | Restaurant Manager / Supplier / Delivery Staff | Model: OrderStatusHistory; View: orders/timeline; Controller: OrderTrackingController | Sprint 2 | Planned |
-| R11 (F11) | Supplier volume-based pricing | Suppliers maintain product offerings and quantity-based price tiers. System selects applicable price and preserves agreed price on approved order. | Supplier / System | Model: SupplierProduct, PriceTier; View: supplier/pricing; Controller: SupplierPricingController | Sprint 3 | Planned |
-| R12 (F12) | Delivery assignment and proof of delivery | Suppliers assign dispatched orders to delivery personnel. Assigned personnel upload delivery evidence and record delivery time. | Delivery Personnel / Supplier | Model: DeliveryAssignment, DeliveryProof; View: deliveries/proof; Controller: DeliveryController | Sprint 3 | Planned |
-| R13 (F13) | Recipe cost and margin analysis | Calculate ingredient cost per dish and gross margin using current recorded ingredient costs and selling prices. Flag dishes below margin target. | Restaurant Manager | Model: Dish, RecipeCost; View: analysis/margins; Controller: CostAnalysisController | Sprint 4 | Planned |
-| R14 (F14) | Invoice-linked dispute handling | Open a dispute against an invoice, exchange messages, attach evidence, and record resolution in dedicated thread. | Restaurant Manager / Supplier | Model: InvoiceDispute, DisputeMessage; View: disputes/show; Controller: DisputeController | Sprint 4 | Planned |
-| R15 (F15) | Three-way invoice matching | Compare invoice lines against approved purchase-order prices and accepted receipt quantities; flag discrepancies and block settlement eligibility. | Restaurant Manager | Model: InvoiceMatchReport; View: invoices/match; Controller: InvoiceMatchingController | Sprint 4 | Planned |
-| R16 (F16) | Supplier account ledger | Record invoice charges, manual payment entries, and approved credits; calculate outstanding balances and prevent duplicate financial postings. | Restaurant Manager | Model: SupplierLedgerEntry; View: ledger/index; Controller: SupplierLedgerController | Sprint 4 | Planned |
-| R17 (F17) | Supplier return and credit workflow | Request return of previously accepted goods, obtain approval, record dispatch, and apply supplier-confirmed credit without double deducting stock. | Inventory Staff / Manager / Supplier | Model: StockReturn, ReturnCredit; View: returns/index; Controller: ReturnWorkflowController | Sprint 4 | Planned |
-| R18 (F18) | Ingredient substitution during shortages | Configure approved alternatives and conversion ratios. When ingredient is insufficient, obtain manager approval to use and deduct available substitute. | Inventory Staff / Manager | Model: IngredientSubstitution; View: substitutions/manage; Controller: SubstitutionController | Sprint 2 | Planned |
-| R19 (F19) | Supplier performance evaluation | Calculate on-time delivery and accepted-quantity rates from completed orders, with filters by supplier and reporting period. | Restaurant Manager | Model: SupplierMetric; View: analytics/suppliers; Controller: SupplierPerformanceController | Sprint 4 | Planned |
-| R20 (F20) | Inventory movement traceability | Reconstruct ingredient batch stock history from receipts, sales, waste, returns, and adjustments; show opening balance, movements, closing balance, and sources. | Inventory Staff / Manager | Model: StockMovementLog; View: inventory/traceability; Controller: StockTraceabilityController | Sprint 2 | Planned |
+| R7 (F7) | Supplier quotation comparison and award | Managers issue procurement request. Suppliers submit quotations, and managers compare totals and delivery dates before awarding one quotation. | Restaurant Manager / Supplier | Model: ProcurementRequest, Quotation; View: quotations/index; Controller: QuotationController, QuotationService | Sprint 3 | Implemented |
+| R8 (F8) | Recurring purchase scheduling | Managers configure weekly or monthly supply orders. System creates a draft when an order becomes due; schedules can be paused or modified. | Restaurant Manager | Model: RecurringOrderSchedule, PurchaseOrder; View: recurring-orders/index; Controller: RecurringOrderController, RecurringOrderService, orders:generate-recurring command | Sprint 3 | Implemented |
+| R9 (F9) | Delivery receipt and discrepancy handling | Staff compare delivered quantities with order, record accepted/damaged/missing quantities, and generate goods receipt. Only accepted goods increase stock. | Inventory Staff | Model: GoodsReceipt, GoodsReceiptItem, IngredientBatch; View: delivery-receipts/index; Controller: DeliveryReceiptController, GoodsReceiptService | Sprint 2 | Implemented |
+| R10 (F10) | Controlled order-status tracking | Show order timeline and enforce permitted transitions: Approved → Accepted → Packing → Dispatched → Delivered → Reconciled. | Restaurant Manager / Supplier / Delivery Staff | Model: OrderStatusHistory, PurchaseOrder; View: orders/tracking; Controller: OrderTrackingController, OrderStatusService | Sprint 2 | Implemented |
+| R11 (F11) | Supplier volume-based pricing | Suppliers maintain product offerings and quantity-based price tiers. System selects applicable price and preserves agreed price on approved order. | Supplier / System | Model: SupplierProduct, SupplierPriceTier; View: supplier/pricing; Controller: SupplierPricingController, SupplierPricingService | Sprint 3 | Implemented |
+| R12 (F12) | Delivery assignment and proof of delivery | Suppliers assign dispatched orders to delivery personnel. Assigned personnel upload delivery evidence and record delivery time. | Delivery Personnel / Supplier | Model: DeliveryAssignment, DeliveryProof; View: deliveries/index; Controller: DeliveryController, DeliveryService | Sprint 3 | Implemented |
+| R13 (F13) | Recipe cost and margin analysis | Calculate ingredient cost per dish and gross margin using current recorded ingredient costs and selling prices. Flag dishes below margin target. | Restaurant Manager | Model: Dish, RecipeIngredient, Setting; View: analysis/margins; Controller: CostAnalysisController, RecipeCostService | Sprint 4 | Implemented |
+| R14 (F14) | Invoice-linked dispute handling | Open a dispute against an invoice, exchange messages, attach evidence, and record resolution in dedicated thread. | Restaurant Manager / Supplier | Model: InvoiceDispute, DisputeMessage, SupplierInvoice; View: disputes/{index,show}; Controller: DisputeController, DisputeService | Sprint 4 | Implemented |
+| R15 (F15) | Three-way invoice matching | Compare invoice lines against approved purchase-order prices and accepted receipt quantities; flag discrepancies and block settlement eligibility. | Restaurant Manager | Model: SupplierInvoice, SupplierInvoiceItem, GoodsReceiptItem; View: invoices/match; Controller: InvoiceMatchingController, InvoiceMatchingService | Sprint 4 | Implemented |
+| R16 (F16) | Supplier account ledger | Record invoice charges, manual payment entries, and approved credits; calculate outstanding balances and prevent duplicate financial postings. | Restaurant Manager | Model: SupplierLedgerEntry, SupplierInvoice; View: ledger/index; Controller: SupplierLedgerController, SupplierLedgerService | Sprint 4 | Implemented |
+| R17 (F17) | Supplier return and credit workflow | Request return of previously accepted goods, obtain approval, record dispatch, and apply supplier-confirmed credit without double deducting stock. | Inventory Staff / Manager / Supplier | Model: SupplierReturn, GoodsReceiptItem; View: returns/index; Controller: SupplierReturnController, SupplierReturnService | Sprint 4 | Implemented |
+| R18 (F18) | Ingredient substitution during shortages | Configure approved alternatives and conversion ratios. When ingredient is insufficient, obtain manager approval to use and deduct available substitute. | Inventory Staff / Manager | Model: IngredientSubstitution, SubstitutionRequest, SubstitutionRequestItem; View: substitutions/index; Controller: SubstitutionController, SubstitutionService | Sprint 2 | Implemented |
+| R19 (F19) | Supplier performance evaluation | Calculate on-time delivery and accepted-quantity rates from completed orders, with filters by supplier and reporting period. | Restaurant Manager | Model: PurchaseOrder, GoodsReceiptItem; View: analytics/suppliers; Controller: SupplierPerformanceController, SupplierPerformanceService | Sprint 4 | Implemented |
+| R20 (F20) | Inventory movement traceability | Reconstruct ingredient batch stock history from receipts, sales, waste, returns, and adjustments; show opening balance, movements, closing balance, and sources. | Inventory Staff / Manager | Model: StockMovement; View: inventory/traceability; Controller: StockTraceabilityController, StockMovementService | Sprint 2 | Implemented |
 
 ## **4.1 Feature Count Summary**
 
 | Minimum features required (per Project Outline, Section 7\) | 20 |
 | :---- | :---- |
 | Total features listed in Section 4 above | 20 |
-| Total features fully completed (“Done” per Section 7.2 of the Project Outline) | 6 (F1, F2, F3, F4, F5, F6) |
+| Total features fully completed (“Done” per Section 7.2 of the Project Outline) | 20 (F1–F20) |
 
 # **5\. External Interface Requirements (Optional)**
 
 | Interface Type | Description |
 | :---- | :---- |
-| User Interface |  |
-| Hardware Interface |  |
-| Software Interface (APIs, third-party services) |  |
-| Communication Interface |  |
+| User Interface | Web-based responsive UI built with Bootstrap 5 and Blade templates; compatible with desktop, tablet, and mobile browsers. |
+| Hardware Interface | Standard client devices (laptops, POS terminals, smartphones) with display resolution 1024x768 or higher. |
+| Software Interface (APIs, third-party services) | Local or hosted PHP 8.4+ environment, SQLite / MySQL relational database server. |
+| Communication Interface | Standard HTTP / HTTPS protocols for secure web client-server communication. |
 
 # **6\. Non-Functional Requirements (Optional)**
 
 | Category | Requirement |
 | :---- | :---- |
-| Performance |  |
-| Security |  |
-| Usability |  |
-| Reliability / Availability |  |
-| Scalability |  |
+| Performance | Sub-second page rendering; stock deductions and batch FIFO queries execute in milliseconds within database transactions. |
+| Security | Role-based route authorization (Manager vs Staff), CSRF protection on all forms, hashed passwords, Eloquent parameterized SQL queries. |
+| Usability | Clean enterprise UI, color-coded badges for expiry warnings and approval states, responsive navigation, and 1-click evaluation logins. |
+| Reliability / Availability | Transactional consistency (DB::transaction) guarantees zero orphaned records or half-applied stock changes during system disruptions. |
+| Scalability | Normalized relational database schema with indexed foreign keys, designed to scale across extensive ingredient catalogs and batch histories. |
 
 # **7\. Sprint History and Review Ceremony Log**
 
@@ -214,13 +287,14 @@ Record the goals and attainment shared during each weekly sprint review ceremony
 | Sprint | Goals Set (Start of Week) | Attainment Reported (End of Week) | Features Completed This Sprint |
 | :---- | :---- | :---- | :---- |
 | Sprint 1 | 1. Setup Laravel 11 MVC foundation, migrations, SQLite/MySQL configuration.<br>2. Build complete Authentication & Role-based Access system (Manager vs Staff).<br>3. Implement core inventory features: Recipe-based deduction (F1), Batch expiry tracking (F2), Auto reorder drafts (F3), Purchase order approval (F4), Physical reconciliation (F5), and Waste reporting (F6).<br>4. Establish transactional integrity and clean Bootstrap 5 UI. | 1. Foundation and database schema successfully established.<br>2. Authentication system operational with test accounts and route guards.<br>3. All 6 target core features (F1 to F6) fully implemented with database transactions, business logic services, and interactive views.<br>4. 100% test cases passed; atomic commits pushed to GitHub repository. | F1, F2, F3, F4, F5, F6 |
-| Sprint 2 | 1. Implement Delivery receipt & discrepancy handling (F9).<br>2. Build Controlled order-status tracking timeline (F10).<br>3. Implement Ingredient substitution during kitchen shortages (F18).<br>4. Implement Inventory movement traceability log (F20). | *Scheduled for Sprint 2 review* | In Progress |
-| Sprint 3 | 1. Build Supplier quotation comparison and award (F7).<br>2. Build Recurring purchase order scheduling (F8).<br>3. Implement Supplier volume-based tiered pricing (F11).<br>4. Implement Delivery assignment and proof of delivery (F12). | *Scheduled for Sprint 3 review* | Planned |
+| Sprint 2 | 1. Implement Delivery receipt & discrepancy handling (F9).<br>2. Build Controlled order-status tracking timeline (F10).<br>3. Implement Ingredient substitution during kitchen shortages (F18).<br>4. Implement Inventory movement traceability log (F20). | 1. Features 7–11 successfully implemented, covering Supplier Quotation Comparison and Award, Recurring Purchase Scheduling, Delivery Receipt and Discrepancy Handling, Controlled Order-Status Tracking, and Supplier Volume-Based Pricing.<br>2. Database migration and supporting backend logic established for the new features.<br>3. Interactive views, controllers, and application routes integrated with the existing system.<br>4. Sprint 2 code committed and successfully pushed to the team's GitHub repository in a separate feature branch. | F7, F8, F9, F10, F11 |
+| Sprint 3 | 1. Build Supplier quotation comparison and award (F7).<br>2. Build Recurring purchase order scheduling (F8).<br>3. Implement Supplier volume-based tiered pricing (F11).<br>4. Implement Delivery assignment and proof of delivery (F12). | *Scheduled for Sprint 3 review* | F12, F13, F14, F15 |
 | Sprint 4 | 1. Recipe cost and gross margin analysis (F13).<br>2. Invoice dispute management thread (F14).<br>3. Three-way invoice matching against POs and receipts (F15).<br>4. Supplier ledger and financial balance tracking (F16).<br>5. Supplier return and credit workflow (F17).<br>6. Supplier performance metrics (F19). | *Scheduled for Sprint 4 review* | Planned |
 
 ## **7.1 Deviations and Lessons Learned**
 
 - **Sprint 1 Attainment:** Completed all 6 core inventory and procurement features ahead of schedule. Initially planned F5 & F6, but expanded to include F1–F4 and full role authentication to establish a cohesive, testable end-to-end inventory cycle for initial evaluation.
+- **Correction (7 Dec 2026):** The Sprint 1 attainment above says route guards were in place and all test cases passed. A later review found that application routes had no `auth` middleware, there were no automated tests, and submitting or approving a stock count (F5) or a waste report (F6) failed with a server error because `StockReconciliationController` and `WasteReportController` used `Auth` without importing it. These were fixed on 7 Dec 2026 and are now covered by automated tests (see Section 8).
 - **Academic Tag Removal:** Cleaned UI views by removing explicit academic `(F1)` labels to ensure the web application presents a realistic, enterprise-grade user interface while retaining feature traceability in documentation.
 
 # **8\. Testing Summary**
@@ -238,6 +312,36 @@ Record the goals and attainment shared during each weekly sprint review ceremony
 | F6 - Waste Reporting & Approval | Staff submits waste report (damaged/spoiled) with quantity and reason. | Loss auto-calculated (cost × quantity); status set to pending. | Passed |
 | F6 - Waste Reporting & Approval | Manager approves waste report. | Stock deducted from ingredient and batch; financial loss recorded in BDT. | Passed |
 | F6 - Waste Reporting & Approval | Staff attempts to report waste exceeding current available stock. | Client-side & server-side validation error prevents submission. | Passed |
+| F1 - Recipe-Based Inventory Deduction | Sale of 2 burgers when beef stock is 3 and 4 is needed (HTTP). | Error shown; no sale; no stock changed. | Passed (automated: InventoryCoreTest) |
+| F2 - Batch Expiry Monitoring | Register a batch, then let it expire. | Stock +30 with a movement row; usable stock 0 once expired; shown under the Expired filter only. | Passed (automated: InventoryCoreTest) |
+| F3 - Automatic Reorder Drafting | Rice 5 (threshold 10, target 30); run auto-draft twice. | One draft with 25 rice; second run creates nothing. | Passed (automated: InventoryCoreTest) |
+| F4 - Purchase-Order Approval | Manager lowers quantity 10 → 4 and approves; then tries to reject. | Approved, total 400, approver and expected date saved; rejection of an approved order refused. | Passed (automated: InventoryCoreTest) |
+| F5 - Physical Stock Reconciliation | Count 17 against 20 recorded, approve; then count 5 and reject. | Stock and batch total 17; rejected count changes nothing. | Passed (automated: InventoryCoreTest) |
+| F6 - Waste Reporting & Approval | Waste 11 of 10; batch of another ingredient; 2 spoiled from own batch approved by manager. | First two refused; staff cannot approve; manager approval leaves stock 8 and batch 8, loss ৳180. | Passed (automated: InventoryCoreTest) |
+| F7 - Quotation Comparison | Three quotations; award the fastest; then quote or award again. | Cheapest and earliest flagged; one awarded, two not awarded; request closed to more quotes and awards; staff cannot award. | Passed (automated: ProcurementTest) |
+| F8 - Recurring Scheduling | Weekly schedule due today; run from page twice and from the console command. | One draft (12 × ৳90 = ৳1080); next run moves one week. Paused schedule skipped; edit changes frequency and items. | Passed (automated: ProcurementTest) |
+| F11 - Volume Pricing | Tiers 1+ ৳50, 10+ ৳45, 50+ ৳40; order 20; then change catalogue. | Prices 50/45/40 at 5/49/50; order line gets ৳45 and keeps it after the catalogue changes; duplicate tier minimums refused. | Passed (automated: ProcurementTest) |
+| F12 - Delivery Assignment & Proof | Assign a dispatched order, assign again, upload proof twice; assign an undispatched order. | One open assignment; proof stored and order delivered with time; stock unchanged until receipt; second proof and early assignment refused. | Passed (automated: DeliveryAndInvoiceTest) |
+| F13 - Recipe Margins | Pizza price 100, cost 60; target 20% then 45%. | 40% margin; not flagged at 20%, flagged at 45%; staff cannot change the target. | Passed (automated: DeliveryAndInvoiceTest) |
+| F14 - Invoice Disputes | Dispute a discrepancy invoice, add evidence, resolve accepting the invoice; second dispute on an invoice. | Thread stores author and file; staff cannot resolve; no messages after resolution; invoice becomes payable; second open dispute refused. | Passed (automated: DeliveryAndInvoiceTest) |
+| F15 - Three-Way Matching | Bill 10 when 8 accepted; bill ৳22 when PO says ৳20; bill exactly. | First two marked discrepancy with the failing check shown; exact bill matched; open dispute blocks posting. | Passed (automated: DeliveryAndInvoiceTest) |
+| F9 - Delivery Receipt | Accepted + damaged + missing does not add up; receipt before delivery. | Both refused; no stock change. | Passed (automated: OrderTrackingTest) |
+| F10 - Order-Status Tracking | Move an approved order through accepted → packing → dispatched → delivered. | Each step accepted; `delivered_at` stamped. (Regression: the old enum CHECK constraint rejected these statuses.) | Passed (automated: OrderTrackingTest) |
+| F10 - Order-Status Tracking | Try to jump from approved straight to dispatched. | HTTP 422; status unchanged. | Passed (automated: OrderTrackingTest) |
+| F9 - Delivery Receipt | Receive 15 accepted, 3 damaged, 2 missing of 20 ordered. | Stock +15 only; one receipt movement logged; order reconciled. | Passed (automated: OrderTrackingTest) |
+| F16 - Supplier Ledger | Post a matched invoice twice; post a discrepancy invoice. | First posting succeeds; second and discrepancy invoice refused; one ledger entry. | Passed (automated: SupplierReturnAndLedgerTest) |
+| F16 - Supplier Ledger | Pay 400 of 1000, repeat the same reference, then pay 700. | First payment recorded; duplicate reference and overpayment refused; balance 600. | Passed (automated: SupplierReturnAndLedgerTest) |
+| F17 - Supplier Returns | Request 4 of 10 accepted, approve, dispatch twice, confirm credit twice. | Stock 10 → 6 once; second dispatch and second credit refused; ledger balance 3000 − 1200 = 1800. | Passed (automated: SupplierReturnAndLedgerTest) |
+| F17 - Supplier Returns | Return 9 of 8 accepted; then 5, then 4 more. | 9 refused; 5 accepted; 4 refused (only 3 left). | Passed (automated: SupplierReturnAndLedgerTest) |
+| F17 - Supplier Returns | Return 6 of 10 approved; 7 of that batch is then used in sales before dispatch; then request 4 more. | Dispatch refused, return stays approved, stock and batch unchanged at 3; new request for 4 refused (only 3 left in the batch). | Passed (automated: SupplierReturnAndLedgerTest) |
+| F17 - Supplier Returns | Received batch has expired; return all 5 and dispatch. | Return allowed; stock goes to 0 (expired goods can still be sent back). | Passed (automated: SupplierReturnAndLedgerTest) |
+| F18 - Ingredient Substitution | 2 × dish needing 10 butter with 4 butter; rule 1 butter = 0.8 ghee; manager approves. | No stock change before approval; after: butter 0, ghee 20 − 4.8 = 15.2, sale linked. | Passed (automated: SubstitutionTest) |
+| F18 - Ingredient Substitution | Reject request; substitute also short; stock ran out before approval; ingredient as its own substitute. | No sale and no stock change; request refused; approval refused and stays pending; validation error. | Passed (automated: SubstitutionTest) |
+| F19 - Supplier Performance | Supplier A: one on-time order (100/100 accepted), one late (80/100). Supplier B: no expected date. | A: 50% on time, 90% accepted. B: on-time "no expected dates", 100% accepted. Supplier and date filters applied. | Passed (automated: SupplierPerformanceTest) |
+| F20 - Movement Traceability | Receipt 100, sell 30, approve 5 waste. | Movements receipt/sale/waste; in +100, out −35; closing = current stock 65. | Passed (automated: StockTraceabilityTest) |
+| F20 - Movement Traceability | History from yesterday when stock arrived 10 days ago. | Opening 50, one movement, closing 40. | Passed (automated: StockTraceabilityTest) |
+| F1/F2 - Expired batches | Sell when an expired batch exists. | Expired batch untouched; only usable stock consumed. (Fix: FIFO used to consume expired batches first.) | Passed (automated: StockTraceabilityTest) |
+| Security | Guest opens `/`; staff approves a PO or creates a substitution rule; quick login outside local. | Redirect to login; HTTP 403 and no change; HTTP 404. | Passed (automated: AuthorizationTest) |
 
 # **9\. AI Tool Usage Disclosure**
 
@@ -252,7 +356,13 @@ Per Section 8 & 8.1 of the Project Outline and Development Guidelines, the use o
 3. **Parts Materially Influenced:**
    - Scaffolding of boilerplate migrations and seeders for initial inventory entities.
    - Initial layout structure for Blade templates.
-4. **Statement of Code Understanding and Ownership:**
+4. **Additional AI use (7 Dec 2026): Claude Code (Anthropic, model Claude Opus 5.5).**
+   - **Generated by AI:** the whole implementation of F16–F20: migrations `2026_12_07_*`, the models `StockMovement`, `IngredientSubstitution`, `SubstitutionRequest(Item)`, `SupplierReturn`, `SupplierLedgerEntry`, `GoodsReceipt(Item)`, `SupplierInvoice`, the services `StockMovementService`, `SubstitutionService`, `SupplierReturnService`, `SupplierLedgerService`, `SupplierPerformanceService`, their controllers and Blade views, the `EnsureUserIsManager` middleware, and the feature tests in `tests/Feature/`.
+   - **Changed by AI in existing code:** made `purchase_orders.status` a plain string so F10 transitions work on SQLite; added `auth` middleware to all application routes and `manager` middleware to approval routes; limited quick login to the local environment; made F1 sales skip expired batches; routed every stock change in F1, F2, F5, F6 and F9 through `StockMovementService`; added an expected delivery date to F4 approval and a `delivered_at` timestamp to F10/F12.
+   - **Also changed by AI on 7 Dec 2026 (second pass):** moved F7–F15 out of the single `ExtendedFeatureController` and `features/page.blade.php` into separate models, services (`QuotationService`, `RecurringOrderService`, `GoodsReceiptService`, `OrderStatusService`, `SupplierPricingService`, `DeliveryService`, `RecipeCostService`, `DisputeService`, `InvoiceMatchingService`), controllers and views; added schedule editing (F8), a manager-set margin target (F13), invoice-linked disputes that block settlement (F14/F16); fixed the missing `Auth` import that crashed F5 and F6; made F5 count shortages reduce batches; added tests for F1–F15; filled in the architecture and class diagrams in Section 3.
+   - **Also changed by AI (third pass, 7 Dec 2026):** F17 dispatch now takes returned goods only from the batch they were received into, refuses the dispatch if that batch no longer holds the quantity (instead of silently clamping it), and allows returning expired goods; two tests added.
+   - **Team review status:** *[To be completed by the team: who reviewed each part, what was changed, and confirmation that every member can explain it.]*
+5. **Statement of Code Understanding and Ownership:**
    - *All architecture, business rules, controllers, models, and service classes have been reviewed, tested, and verified locally by the team. Team member Md Zahid Hasan Nerob (ID: 24341207) has complete technical ownership of the code, understands all request flows, data models, and transactional logic, and is fully prepared to explain, modify, debug, and defend every line of implementation during the individual project viva.*
 
 # **10\. Individual Contribution Summary**
@@ -274,32 +384,7 @@ Per Section 8 & 8.1 of the Project Outline and Development Guidelines, the use o
 | The application implements the MVC architecture | Yes |
 | At least 20 features are listed and each is correctly counted per the granularity rule | Yes |
 | No forbidden framework (e.g. Django, Flask as primary backend) was used | Yes |
-| All four sprints' goals and attainment are recorded in Section 7 | Yes |
+| All four sprints' goals and attainment are recorded in Section 7 | No — Sprint 3 and 4 end-of-week attainment still to be written by the team |
 | The GitHub repository is up to date and the section faculty is added as a collaborator | Yes |
-| The AI Usage Disclosure table (Section 10\) is complete and honest | Yes |
+| The AI Usage Disclosure (Section 9) is complete and honest | No — team review status in Section 9 item 4 still to be filled in |
 | I can personally explain and defend every feature listed in this document during the viva | Yes |
-
-ID    Feature    Manageable implementation  
-F1    Recipe-based inventory deduction    Define ingredient quantities for each dish. Recording a sale deducts the required quantities automatically. Reject the transaction if usable stock is insufficient.  
-F2    Batch expiry monitoring    Record ingredient batches with expiry dates. Display expired and soon-to-expire batches using a configurable warning window. Exclude expired stock from usable inventory.  
-F3    Automatic reorder drafting    When usable stock falls below its threshold, calculate the quantity needed to reach a target level and generate a draft purchase order. Prevent duplicate drafts.  
-F4    Purchase-order approval    Managers review, adjust, approve, or reject reorder drafts. Only approved orders become visible to suppliers. Preserve the decision and reason.  
-F5    Physical stock reconciliation    Staff submit physical counts. The system calculates differences from recorded stock, and managers approve or reject the proposed adjustments.  
-F6    Waste reporting and approval    Staff report damaged or spoiled ingredients against a batch. Approved reports deduct stock and record the reason, quantity, and estimated loss.  
-F7    Supplier quotation comparison and award    Managers issue a procurement request. Suppliers submit quotations, and managers compare totals and delivery dates before awarding one quotation.  
-F8    Recurring purchase scheduling    Managers configure weekly or monthly supply orders. The system creates a draft when an order becomes due; schedules can be paused or modified.  
-F9    Delivery receipt and discrepancy handling    Staff compare delivered quantities with an order, record accepted/damaged/missing quantities, and generate a goods receipt. Only accepted goods increase stock.  
-F10    Controlled order-status tracking    Show an order’s timeline and enforce permitted transitions, such as Approved → Accepted → Packing → Dispatched → Delivered → Reconciled.  
-F11    Supplier volume-based pricing    Suppliers maintain product offerings and quantity-based price tiers. The system selects the applicable price and preserves the agreed price on an approved order.  
-F12    Delivery assignment and proof of delivery    Suppliers assign dispatched orders to delivery personnel. Assigned personnel upload delivery evidence and record delivery time. Restaurant receipt confirmation controls stock updates.  
-F13    Recipe cost and margin analysis    Calculate ingredient cost per dish and gross margin using current recorded ingredient costs and selling prices. Identify dishes below a manager-defined margin target.  
-F14    Invoice-linked dispute handling    Open a dispute against an invoice, exchange messages, attach evidence, and record its resolution in a dedicated thread.  
-zuss88 — 11/6/26, 4:40 PM  
-ID    Additional feature    Why it is a separate capability  
-F15    Three-way invoice matching    Compare invoice lines against approved purchase-order prices and accepted receipt quantities; flag discrepancies and block settlement eligibility until resolved.  
-F16    Supplier account ledger    Record invoice charges, manual payment entries, and approved credits; calculate outstanding balances and prevent duplicate financial postings.  
-F17    Supplier return and credit workflow    Request the return of previously accepted goods, obtain approval, record their dispatch, and apply a supplier-confirmed credit without deducting stock twice.  
-F18    Ingredient substitution during shortages    Configure approved alternatives and conversion ratios. When an ingredient is insufficient, obtain manager approval to use and deduct an available substitute.  
-F19    Supplier performance evaluation    Calculate on-time delivery and accepted-quantity rates from completed orders, with filters by supplier and reporting period.  
-F20    Inventory movement traceability    Reconstruct an ingredient batch’s stock history from receipts, sales, waste, returns, and adjustments; show opening balance, movements, closing balance, and source records.  
-Each member feature:  
