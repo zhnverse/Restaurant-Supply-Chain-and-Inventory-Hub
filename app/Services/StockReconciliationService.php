@@ -9,6 +9,8 @@ use Illuminate\Support\Facades\DB;
 
 class StockReconciliationService
 {
+    public function __construct(private StockMovementService $movements) {}
+
     /**
      * Create a new physical stock reconciliation submission.
      */
@@ -53,8 +55,13 @@ class StockReconciliationService
                 $difference = (float)$item->physical_count - (float)$item->recorded_stock;
 
                 // Update stock: add the difference (positive = surplus, negative = shortage)
-                $ingredient->current_stock = max(0, $ingredient->current_stock + $difference);
-                $ingredient->save();
+                // A shortage is taken out of batches (earliest expiry first) so batch
+                // totals stay in line with the count; a surplus is unbatched stock.
+                if ($difference <= -0.01) {
+                    $this->movements->deductFifo($ingredient, -$difference, 'adjustment', $reconciliation, $approverId, $item->adjustment_reason);
+                } elseif ($difference >= 0.01) {
+                    $this->movements->apply($ingredient, $difference, 'adjustment', $reconciliation, null, $approverId, $item->adjustment_reason);
+                }
             }
 
             $reconciliation->update([

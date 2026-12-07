@@ -57,6 +57,16 @@ class Ingredient extends Model
         return $this->hasMany(PurchaseOrderItem::class);
     }
 
+    public function stockMovements()
+    {
+        return $this->hasMany(StockMovement::class);
+    }
+
+    public function substitutions()
+    {
+        return $this->hasMany(IngredientSubstitution::class);
+    }
+
     /**
      * Feature 2: Exclude expired stock from usable inventory.
      * Usable stock = current_stock - (sum of remaining_quantity in expired batches).

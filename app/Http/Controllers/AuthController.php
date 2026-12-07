@@ -38,6 +38,9 @@ class AuthController extends Controller
 
     public function quickLogin(string $role)
     {
+        // Demo shortcut: signs in without a password, so it only exists locally.
+        abort_unless(app()->environment('local'), 404);
+
         $user = User::where('role', $role)->first();
 
         if (!$user) {

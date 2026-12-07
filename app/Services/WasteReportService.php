@@ -8,6 +8,8 @@ use Illuminate\Support\Facades\DB;
 
 class WasteReportService
 {
+    public function __construct(private StockMovementService $movements) {}
+
     /**
      * Create a new waste report.
      */
@@ -45,16 +47,23 @@ class WasteReportService
         DB::transaction(function () use ($report, $approverId, $notes) {
             $ingredient = $report->ingredient;
 
-            // Deduct waste quantity from current stock
-            $ingredient->current_stock = max(0, $ingredient->current_stock - $report->quantity);
-            $ingredient->save();
-
             // Also deduct from batch if specified
             if ($report->batch_id && $report->batch) {
                 $batch = $report->batch;
                 $batch->remaining_quantity = max(0, $batch->remaining_quantity - $report->quantity);
                 $batch->save();
             }
+
+            // Deduct waste quantity from current stock and log it (F20)
+            $this->movements->apply(
+                $ingredient,
+                -(float) $report->quantity,
+                'waste',
+                $report,
+                $report->batch_id,
+                $approverId,
+                ucfirst($report->reason)
+            );
 
             $report->update([
                 'status'        => 'approved',

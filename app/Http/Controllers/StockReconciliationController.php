@@ -6,6 +6,7 @@ use App\Models\Ingredient;
 use App\Models\StockReconciliation;
 use App\Services\StockReconciliationService;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
 
 class StockReconciliationController extends Controller
 {

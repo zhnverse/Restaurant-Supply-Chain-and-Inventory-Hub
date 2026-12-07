@@ -89,6 +89,7 @@ class PurchaseOrderController extends Controller
             'manager_notes' => 'nullable|string|max:1000',
             'items'         => 'nullable|array',
             'items.*.quantity' => 'nullable|numeric|min:0.01',
+            'expected_delivery_date' => 'nullable|date|after_or_equal:today',
         ]);
 
         try {
@@ -97,7 +98,8 @@ class PurchaseOrderController extends Controller
                 $id,
                 $approverId,
                 $request->manager_notes,
-                $request->input('items', [])
+                $request->input('items', []),
+                $request->input('expected_delivery_date')
             );
 
             return redirect()->route('purchase-orders.show', $po)

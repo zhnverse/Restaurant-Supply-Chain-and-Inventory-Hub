@@ -102,6 +102,8 @@
                     <div class="card-footer bg-light p-3">
                         <label class="form-label small fw-semibold text-muted">Manager Approval Notes (Optional)</label>
                         <textarea name="manager_notes" class="form-control mb-3" rows="2" placeholder="e.g. Adjusted tomato quantity based on expected weekend festival rush."></textarea>
+                        <label class="form-label small fw-semibold text-muted">Expected Delivery Date (used for supplier on-time rate)</label>
+                        <input type="date" name="expected_delivery_date" class="form-control mb-3" min="{{ now()->toDateString() }}" value="{{ old('expected_delivery_date') }}">
 
                         <div class="d-flex justify-content-end gap-2">
                             <button type="button" class="btn btn-outline-danger" data-bs-toggle="modal" data-bs-target="#rejectModal">
@@ -140,6 +142,9 @@
                             <div class="text-muted" style="font-size:0.78rem;">
                                 {{ $po->approver->name ?? 'Manager' }}<br>
                                 {{ $po->approved_at ? $po->approved_at->format('d M Y, H:i') : '' }}
+                                @if($po->expected_delivery_date)
+                                    <br>Expected delivery: {{ $po->expected_delivery_date->format('d M Y') }}
+                                @endif
                             </div>
                             @if($po->manager_notes)
                                 <div class="mt-1 p-2 rounded small" style="background:#f0fdf4; color:#166534;">
