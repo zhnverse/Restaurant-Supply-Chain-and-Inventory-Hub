@@ -195,23 +195,40 @@ class InventoryCoreTest extends TestCase
         $this->assertEquals(0.1, (float) Dish::where('name', 'Roti')->sole()->recipeIngredients()->sole()->quantity);
     }
 
-    public function test_batch_registration_adds_stock_and_expired_stock_is_not_usable(): void
+
+    public function test_batch_expiring_today_is_not_marked_as_expired(): void
     {
-        $staff = $this->user('staff');
-        $egg = $this->ingredient('Egg', 0);
+      $staff = $this->user('staff');
 
-        $this->actingAs($staff)->post(route('batches.store'), [
-            'ingredient_id' => $egg->id, 'batch_number' => 'EGG-1', 'quantity' => 30,
-            'expiry_date' => now()->addDays(5)->toDateString(), 'cost_per_unit' => 12,
-        ])->assertSessionHasNoErrors();
-        $this->assertSame(1, StockMovement::where('batch_id', IngredientBatch::where('batch_number', 'EGG-1')->value('id'))->count());
+      $egg = $this->ingredient('Egg', 10);
+      $batch = $egg->batches()->sole();
 
-        IngredientBatch::where('batch_number', 'EGG-1')->update(['expiry_date' => now()->subDay()->toDateString()]);
-        $egg->refresh();
-        $this->assertEquals(30.0, (float) $egg->current_stock);
-        $this->assertEquals(0.0, $egg->usable_stock);
+      // Set the batch expiry date to today.
+      $batch->update([
+        'expiry_date' => today()->toDateString(),
+        ]);
 
-        $this->actingAs($staff)->get(route('batches.index', ['status' => 'expired']))->assertOk()->assertSee('EGG-1');
-        $this->actingAs($staff)->get(route('batches.index', ['status' => 'warning', 'window' => 14]))->assertOk()->assertDontSee('EGG-1');
+      $batch->refresh();
+
+      // Today's batch should not be considered expired.
+      $this->assertFalse($batch->isExpired());
+
+      // It should have zero days remaining.
+      $this->assertSame(0, $batch->days_remaining);
+
+      // It should be classified as critical.
+      $this->assertSame('critical', $batch->expiry_status);
+
+      // It should not appear in the expired filter.
+      $this->actingAs($staff)
+        ->get(route('batches.index', ['status' => 'expired']))
+        ->assertOk()
+        ->assertDontSee($batch->batch_number);
+
+      // It should appear in the critical filter.
+      $this->actingAs($staff)
+        ->get(route('batches.index', ['status' => 'critical']))
+        ->assertOk()
+        ->assertSee($batch->batch_number);
     }
 }

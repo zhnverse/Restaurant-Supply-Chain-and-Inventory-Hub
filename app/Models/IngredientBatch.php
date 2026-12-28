@@ -36,11 +36,13 @@ class IngredientBatch extends Model
     {
         return $this->hasMany(WasteReport::class, 'batch_id');
     }
-
     public function isExpired(): bool
+
     {
-        return $this->expiry_date && $this->expiry_date->isPast();
+        return $this->expiry_date !== null
+        && $this->expiry_date->lt(now()->startOfDay());
     }
+
 
     public function isExpiringSoon(int $days = 7): bool
     {
