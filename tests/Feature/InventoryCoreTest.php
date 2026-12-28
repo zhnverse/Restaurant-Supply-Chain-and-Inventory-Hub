@@ -32,7 +32,62 @@ class InventoryCoreTest extends TestCase
         $this->assertEquals(3.0, (float) $beef->fresh()->current_stock);
         $this->assertEquals(10.0, (float) $bun->fresh()->current_stock);
     }
+    public function test_successful_sale_deducts_recipe_quantities_from_inventory(): void
+    {
+      $staff = $this->user('staff');
 
+      $beef = $this->ingredient('Beef', 20);
+      $bun = $this->ingredient('Bun', 10);
+
+      $dish = $this->dish('Burger', [
+        $beef->id => 2,
+        $bun->id => 1,
+        ], 250);
+
+      $this->actingAs($staff)
+          ->post(route('sales.store'), [
+              'dish_id' => $dish->id,
+              'quantity' => 3,
+             ])
+          ->assertSessionHasNoErrors()
+          ->assertRedirect(route('sales.index'));
+
+      $sale = Sale::sole();
+
+      // Check the recorded sale
+      $this->assertSame(3, (int) $sale->quantity);
+      $this->assertEquals(750, (float) $sale->total_amount);
+
+      // Check ingredient stock deduction
+      $this->assertEquals(14, (float) $beef->fresh()->current_stock);
+      $this->assertEquals(7, (float) $bun->fresh()->current_stock);
+
+      // Check batch quantities
+      $this->assertEquals(
+         14,
+         (float) $beef->batches()->sole()->remaining_quantity
+         );
+
+      $this->assertEquals(
+          7,
+          (float) $bun->batches()->sole()->remaining_quantity
+         );
+
+      // Check recorded deduction quantities
+      $this->assertEquals(
+          6,
+          (float) $sale->deductions()
+            ->where('ingredient_id', $beef->id)
+            ->value('quantity_deducted')
+         );
+
+      $this->assertEquals(
+         3,
+         (float) $sale->deductions()
+            ->where('ingredient_id', $bun->id)
+            ->value('quantity_deducted')
+         );
+    }
     public function test_auto_reorder_drafts_to_target_and_does_not_duplicate(): void
     {
         $manager = $this->user('manager');
