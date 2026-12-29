@@ -169,3 +169,4 @@ No package implements an assessed feature.
 - Suppliers and delivery personnel are names typed into records, not user accounts; supplier-side actions (quotations, status updates, proof of delivery) are entered by restaurant users. So "only approved orders become visible to suppliers" (F4) is not enforced by a supplier login.
 - One restaurant only, even though tables have a `restaurant_id` column.
 - A stock-count surplus (F5) is added as unbatched stock; a shortage is taken from batches, earliest expiry first.
+- An invoice in discrepancy that a manager accepts through a dispute (F14) is not checked against goods already billed on another invoice, so in that case the same goods could still become payable twice.
