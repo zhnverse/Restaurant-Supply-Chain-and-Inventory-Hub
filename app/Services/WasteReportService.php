@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\Ingredient;
+use App\Models\IngredientBatch;
 use App\Models\WasteReport;
 use Illuminate\Support\Facades\DB;
 
@@ -37,27 +38,47 @@ class WasteReportService
 
     /**
      * Approve waste report: deduct quantity from ingredient stock.
+     *
+     * Stock may have been sold or adjusted between the report and the
+     * approval, so the quantity is checked again here. If the batch or the
+     * ingredient no longer holds it, the approval is refused and nothing
+     * changes, instead of silently deducting less than was reported.
      */
     public function approve(WasteReport $report, int $approverId, ?string $notes = null): void
     {
-        if (!$report->isPending()) {
-            throw new \RuntimeException('Only pending waste reports can be approved.');
-        }
-
         DB::transaction(function () use ($report, $approverId, $notes) {
-            $ingredient = $report->ingredient;
+            // Re-read the report inside the transaction so it cannot be approved twice.
+            $report = WasteReport::lockForUpdate()->findOrFail($report->id);
+            if (!$report->isPending()) {
+                throw new \RuntimeException('Only pending waste reports can be approved.');
+            }
 
-            // Also deduct from batch if specified
-            if ($report->batch_id && $report->batch) {
-                $batch = $report->batch;
-                $batch->remaining_quantity = max(0, $batch->remaining_quantity - $report->quantity);
+            $quantity = (float) $report->quantity;
+            $ingredient = Ingredient::lockForUpdate()->findOrFail($report->ingredient_id);
+
+            if ((float) $ingredient->current_stock < $quantity) {
+                throw new \RuntimeException(
+                    "Cannot approve: only {$ingredient->current_stock} {$ingredient->unit} of {$ingredient->name} is left in stock, but {$quantity} was reported."
+                );
+            }
+
+            if ($report->batch_id) {
+                $batch = IngredientBatch::lockForUpdate()->findOrFail($report->batch_id);
+
+                if ((float) $batch->remaining_quantity < $quantity) {
+                    throw new \RuntimeException(
+                        "Cannot approve: batch {$batch->batch_number} has only {$batch->remaining_quantity} {$ingredient->unit} left, but {$quantity} was reported."
+                    );
+                }
+
+                $batch->remaining_quantity = round((float) $batch->remaining_quantity - $quantity, 2);
                 $batch->save();
             }
 
             // Deduct waste quantity from current stock and log it (F20)
             $this->movements->apply(
                 $ingredient,
-                -(float) $report->quantity,
+                -$quantity,
                 'waste',
                 $report,
                 $report->batch_id,
