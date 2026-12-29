@@ -4,29 +4,30 @@ namespace App\Http\Controllers;
 
 use App\Models\Dish;
 use App\Models\Ingredient;
-use App\Models\IngredientBatch;
 use App\Models\PurchaseOrder;
 use App\Models\Sale;
 use App\Models\StockReconciliation;
 use App\Models\WasteReport;
+use App\Services\BatchExpiryService;
 use Illuminate\Http\Request;
 
 class DashboardController extends Controller
 {
-    public function index()
+    public function index(BatchExpiryService $expiry)
     {
         $ingredients = Ingredient::with('batches')->get();
         $lowStockIngredients = $ingredients->filter(fn($ing) => $ing->isLowStock());
 
-        $batches = IngredientBatch::all();
-        $expiredBatches = $batches->filter(fn($b) => $b->isExpired());
-        $expiringSoonBatches = $batches->filter(fn($b) => $b->days_remaining >= 0 && $b->days_remaining <= 7);
+        // Same rules as the batch page (F2), so the numbers always agree.
+        $expiryWindow = BatchExpiryService::DEFAULT_WINDOW;
+        $expiryCounts = $expiry->counts($expiryWindow);
+        $expiringSoonBatches = $expiry->query('warning', $expiryWindow)->get();
 
         $stats = [
             'total_ingredients'      => $ingredients->count(),
             'low_stock'              => $lowStockIngredients->count(),
-            'expired_batches'        => $expiredBatches->count(),
-            'expiring_soon_batches'  => $expiringSoonBatches->count(),
+            'expired_batches'        => $expiryCounts['expired'],
+            'expiring_soon_batches'  => $expiryCounts['warning'],
             'total_dishes'           => Dish::count(),
             'total_sales'            => Sale::count(),
             'total_revenue'          => Sale::sum('total_amount'),
@@ -45,6 +46,7 @@ class DashboardController extends Controller
             'stats',
             'lowStockIngredients',
             'expiringSoonBatches',
+            'expiryWindow',
             'recentSales',
             'recentReconciliations',
             'recentWasteReports',
