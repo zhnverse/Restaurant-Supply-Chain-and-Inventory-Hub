@@ -9,7 +9,7 @@
 @section('content')
 <div class="page-header">
     <h1><i class="fa-solid fa-scale-balanced me-2 text-primary"></i>Three-Way Invoice Matching</h1>
-    <p>Invoice price is checked against the approved PO price; invoice quantity against the quantity accepted on goods receipts.</p>
+    <p>Invoice price is checked against the approved PO price; invoice quantity against the quantity accepted on goods receipts, minus anything already billed on an earlier payable invoice.</p>
 </div>
 
 <div class="card mb-4">
@@ -68,7 +68,12 @@
                     @foreach($inv->match_results ?? [] as $r)
                         <tr>
                             <td>{{ $r['ingredient'] }}</td>
-                            <td>{{ $r['accepted'] }}</td>
+                            <td>
+                                {{ $r['accepted'] }}
+                                @if(($r['already_invoiced'] ?? 0) > 0)
+                                    <div class="small text-muted">{{ $r['already_invoiced'] }} already billed · {{ $r['billable'] }} left to bill</div>
+                                @endif
+                            </td>
                             <td @class(['text-danger fw-bold' => !$r['quantity_match']])>{{ $r['invoiced'] }}</td>
                             <td>{{ number_format($r['po_price'], 2) }}</td>
                             <td @class(['text-danger fw-bold' => !$r['price_match']])>{{ number_format($r['invoice_price'], 2) }}</td>
