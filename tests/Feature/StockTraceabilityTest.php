@@ -84,4 +84,49 @@ class StockTraceabilityTest extends TestCase
         $this->assertCount(1, $history['movements']);
         $this->assertEquals(40.0, $history['closing']);
     }
+
+    
+    public function test_date_range_filter_calculates_opening_and_closing_balances(): void
+    {
+        $user = $this->user('manager');
+        $oil = $this->ingredient('Oil', 50);
+    
+        // Move the original stock entry 10 days into the past.
+        StockMovement::query()
+            ->where('ingredient_id', $oil->id)
+            ->update(['created_at' => now()->subDays(10)]);
+    
+        $service = app(StockMovementService::class);
+    
+        // Add 20 units of stock 5 days ago.
+        $receipt = $service->apply(
+            $oil, 20, 'receipt', null, null, $user->id
+        );
+    
+        $receipt->created_at = now()->subDays(5);
+        $receipt->save();
+    
+        // Remove 5 units of stock 2 days ago.
+        $adjustment = $service->apply(
+            $oil, -5, 'adjustment', null, null, $user->id
+        );
+    
+        $adjustment->created_at = now()->subDays(2);
+        $adjustment->save();
+    
+        // Show only movements from 3 days ago until yesterday.
+        $history = $service->history(
+            $oil->id,
+            null,
+            now()->subDays(3)->toDateString(),
+            now()->subDay()->toDateString()
+        );
+    
+        $this->assertEquals(70.0, $history['opening']);
+        $this->assertCount(1, $history['movements']);
+        $this->assertEquals(-5.0, $history['movements']->first()->quantity);
+        $this->assertEquals(65.0, $history['movements']->first()->running_balance);
+        $this->assertEquals(65.0, $history['closing']);
+        $this->assertEquals(-5.0, $history['total_out']);
+    }
 }
