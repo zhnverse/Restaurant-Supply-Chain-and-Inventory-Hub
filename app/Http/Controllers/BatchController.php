@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\Ingredient;
 use App\Models\IngredientBatch;
+use App\Services\BatchExpiryService;
 use App\Services\StockMovementService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -11,50 +12,29 @@ use Illuminate\Support\Facades\DB;
 
 class BatchController extends Controller
 {
-    public function index(Request $request)
+    public function index(Request $request, BatchExpiryService $expiry)
     {
         $status = $request->get('status');
-        $window = (int)$request->get('window', 7); // configurable warning window in days
+        $window = $expiry->window($request->get('window')); // only 3, 7, 14 or 30 days
+        $windows = BatchExpiryService::WINDOWS;
 
-        $query = IngredientBatch::with('ingredient');
+        $batches = $expiry->query($status, $window)->paginate(15)->withQueryString();
 
-        if ($status === 'expired') {
-            $query->whereNotNull('expiry_date')
-                ->where('expiry_date', '<', now()->toDateString());
-        } elseif ($status === 'critical') {
-            $query->whereNotNull('expiry_date')
-                ->where('expiry_date', '>=', now()->toDateString())
-                ->where('expiry_date', '<=', now()->addDays(3)->toDateString());
-        } elseif ($status === 'warning') {
-            $query->whereNotNull('expiry_date')
-                ->where('expiry_date', '>=', now()->toDateString())
-                ->where('expiry_date', '<=', now()->addDays($window)->toDateString());
-        } elseif ($status === 'fresh') {
-            $query->where(function ($q) use ($window) {
-                $q->whereNull('expiry_date')
-                    ->orWhere('expiry_date', '>', now()->addDays($window)->toDateString());
-            });
-        }
+        $counts = $expiry->counts($window);
+        $expiredCount = $counts['expired'];
+        $criticalCount = $counts['critical'];
+        $warningCount = $counts['warning'];
 
-        $batches = $query->orderByRaw('CASE WHEN expiry_date IS NULL THEN 1 ELSE 0 END, expiry_date ASC')
-            ->paginate(15);
-
-        // Calculate statistics
-        $allBatches = IngredientBatch::all();
-        $expiredCount = $allBatches->filter(fn($b) => $b->isExpired())->count();
-        $criticalCount = $allBatches->filter(fn($b) => $b->days_remaining >= 0 && $b->days_remaining <= 3)->count();
-        $warningCount = $allBatches->filter(fn($b) => $b->days_remaining >= 0 && $b->days_remaining <= $window)->count();
-
-        // Calculate total stock vs usable stock across all ingredients
-        $ingredients = Ingredient::with('batches')->get();
-        $totalRecordedStock = $ingredients->sum('current_stock');
-        $totalUsableStock = $ingredients->sum('usable_stock');
-        $totalExpiredQuantity = max(0, $totalRecordedStock - $totalUsableStock);
+        $totals = $expiry->stockTotals();
+        $totalRecordedStock = $totals['recorded'];
+        $totalUsableStock = $totals['usable'];
+        $totalExpiredQuantity = $totals['expired'];
 
         return view('batches.index', compact(
             'batches',
             'status',
             'window',
+            'windows',
             'expiredCount',
             'criticalCount',
             'warningCount',

@@ -92,10 +92,11 @@
         @if($status) <input type="hidden" name="status" value="{{ $status }}"> @endif
         <label class="small text-muted text-nowrap mb-0"><i class="fa-solid fa-sliders me-1"></i>Warning Window:</label>
         <select name="window" class="form-select form-select-sm" onchange="this.form.submit()">
-            <option value="3" {{ $window == 3 ? 'selected' : '' }}>3 Days</option>
-            <option value="7" {{ $window == 7 ? 'selected' : '' }}>7 Days (Default)</option>
-            <option value="14" {{ $window == 14 ? 'selected' : '' }}>14 Days</option>
-            <option value="30" {{ $window == 30 ? 'selected' : '' }}>30 Days</option>
+            @foreach($windows as $days)
+                <option value="{{ $days }}" {{ $window === $days ? 'selected' : '' }}>
+                    {{ $days }} Days{{ $days === \App\Services\BatchExpiryService::DEFAULT_WINDOW ? ' (Default)' : '' }}
+                </option>
+            @endforeach
         </select>
     </form>
 </div>
