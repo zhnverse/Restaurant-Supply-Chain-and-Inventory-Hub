@@ -43,6 +43,7 @@ class BatchExpiryService
         match ($status) {
             // Expired = expiry date before today. A batch expiring today is still usable.
             'expired' => $query->whereNotNull('expiry_date')
+                ->where('remaining_quantity', '>', 0)
                 ->whereDate('expiry_date', '<', $today),
 
             'critical' => $this->expiringWithin($query, self::CRITICAL_DAYS),
@@ -61,6 +62,7 @@ class BatchExpiryService
 
     /**
      * Batches expiring from today up to and including the last day of the window.
+     * Used-up batches are left out: there is nothing in them left to spoil.
      *
      * whereDate() compares only the date part. Dates are stored as
      * "2026-12-31 00:00:00", so a plain string comparison with "2026-12-31"
@@ -69,6 +71,7 @@ class BatchExpiryService
     private function expiringWithin(Builder $query, int $days): Builder
     {
         return $query->whereNotNull('expiry_date')
+            ->where('remaining_quantity', '>', 0)
             ->whereDate('expiry_date', '>=', now()->toDateString())
             ->whereDate('expiry_date', '<=', now()->addDays($days)->toDateString());
     }

@@ -84,11 +84,11 @@
             <i class="fa-solid fa-triangle-exclamation fa-2x text-danger"></i>
             <div>
                 <strong>Batch Expiry Warning:</strong>
-                <strong>{{ $expiringSoonBatches->count() }} ingredient batch(es)</strong> are expiring within the next 7 days!
+                <strong>{{ $expiringSoonBatches->count() }} ingredient batch(es)</strong> are expiring within the next {{ $expiryWindow }} days!
                 <div class="small text-muted">Examine batches and prioritize usage or record waste to avoid contamination.</div>
             </div>
         </div>
-        <a href="{{ route('batches.index', ['status' => 'warning']) }}" class="btn btn-sm btn-danger text-nowrap">
+        <a href="{{ route('batches.index', ['status' => 'warning', 'window' => $expiryWindow]) }}" class="btn btn-sm btn-danger text-nowrap">
             <i class="fa-solid fa-eye me-1"></i> Review Expiring Batches
         </a>
     </div>
